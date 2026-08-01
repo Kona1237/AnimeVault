@@ -1,92 +1,90 @@
-# Anime Vault
+# AnimeVault
 
-Natywna aplikacja macOS do lokalnego zarządzania listą anime. Dane są przechowywane w SQLite przez SwiftData; projekt nie potrzebuje żadnych zewnętrznych pakietów.
+AnimeVault is a native macOS application for managing a personal anime library locally. It uses SwiftUI and SwiftData backed by SQLite, and does not require third-party packages.
 
-Baza jest wyłącznie lokalna (CloudKit jest wyłączony) i znajduje się w `~/Library/Application Support/AnimeVault/AnimeVault.sqlite`. Jeśli poprzednia baza deweloperska okaże się niezgodna lub uszkodzona, aplikacja najpierw przeniesie ją — razem z plikami WAL — do `~/Library/Application Support/AnimeVault/Backups/`, a dopiero potem utworzy pustą bazę.
+The library is local-only (CloudKit is disabled) and is stored at `~/Library/Application Support/AnimeVault/AnimeVault.sqlite`. If the store is incompatible or damaged, AnimeVault preserves a diagnostic copy before stopping instead of silently replacing the library with an empty database.
 
-## Wymagania
+## Requirements
 
-- macOS 14 Sonoma lub nowszy
-- Xcode 15 lub nowszy
+- macOS 14 Sonoma or later
+- Xcode 15 or later
 
-## Uruchomienie
+## Run the project
 
-1. Otwórz `AnimeVault.xcodeproj` w Xcode.
-2. Wybierz schemat **AnimeVault** oraz **My Mac**.
-3. Naciśnij `⌘R`.
+1. Open `AnimeVault.xcodeproj` in Xcode.
+2. Select the **AnimeVault** scheme and **My Mac**.
+3. Press `⌘R`.
 
-Alternatywnie, z katalogu projektu:
+Alternatively, run from the project directory:
 
 ```sh
 xcodebuild -project AnimeVault.xcodeproj -scheme AnimeVault -configuration Debug build
 ```
 
-Przed podpisaniem aplikacji zmień przykładowy identyfikator `com.example.AnimeVault` na własny, unikalny Bundle ID. Szczegółowa instrukcja publicznego repozytorium i wydania znajduje się w pliku `PUBLIKACJA.md`.
+Before signing or distributing the app, replace the example bundle identifier `com.example.AnimeVault` with a unique identifier and select your Apple development team in the target settings. More publication guidance is available in [`PUBLIKACJA.md`](PUBLIKACJA.md).
 
-## Najważniejsze zachowania
+## Main features
 
-- **Importuj MAL** przyjmuje natywny XML MAL. Niepoprawny root albo brak wpisów `<anime>` zatrzymuje import; nieprawidłowe `series_animedb_id` pomija tylko dany wpis i zapisuje czerwony raport z linią oraz tytułem. Po zapisie aplikacja automatycznie pobiera partiami metadane dla wpisów bez danych (cover, banner, opis, gatunki, tematy, studia i odcinki), używając MAL ID przez AniList z fallbackiem Jikan.
-- **Dodaj anime** przeszukuje kolejno AniList, Jikan i Kitsu. Metadane (tytuły, obraz, opis, typ, odcinki, gatunki/tematy, sezon, rok i studio, gdy źródło je zwraca) są zapisywane lokalnie. Brak MAL ID jest wyraźnie oznaczony.
-- **Eksportuj do MAL** tworzy UTF-8 XML zgodny z importem MAL; eksport może obejmować tylko lokalnie zmienione wpisy albo całą bazę. Każdy eksportowany wpis otrzymuje `update_on_import=1`.
-- W widoku szczegółów ocena ma picker i pole ręczne. Wartości są synchronizowane, a wpis poza zakresem 1–10 jest odrzucany.
-- W szczegółach anime menu **Kopiuj tytuł** kopiuje wariant wyświetlany, angielski albo romaji; w pasku narzędzi biblioteki można skopiować wszystkie tytuły z aktualnego filtra.
-- Biblioteka ma filtry statusu, gatunku i dokładnej oceny (w tym „bez oceny”), a sortowanie obejmuje ocenę rosnąco i malejąco. Przełącznik **Tytuły** wybiera globalnie nazwę angielską albo romaji — także dla kopiowania i sortowania.
-- Domyślny widok jest zwijaną listą: po lewej cover, a obok tytuł, ocena i gatunki w jednym wierszu. Przycisk rozwinięcia pokazuje opis, studio, datę premiery i pozostałe dane. Tryb **Szybka ocena** ogranicza każdy wiersz do grafiki, nazwy, bieżącej oceny oraz zsynchronizowanych kontrolek oceny.
-- Tryb **Kalendarz** pobiera z AniList dokładny czas i numer następnego odcinka anime oznaczonych jako `Watching`, grupuje emisje według dnia i pozwala szybko oznaczyć wszystkie już dostępne odcinki jako obejrzane. Zmiana postępu ustawia lokalny znacznik eksportu MAL.
-- Kalendarz pobiera duże biblioteki w małych paczkach i zachowuje częściowe wyniki, jeśli AniList odrzuci pojedyncze zapytanie. Komunikat błędu zawiera teraz kod HTTP lub szczegół błędu GraphQL/dekodowania.
-- Okno **Dodaj anime** umożliwia zaznaczenie wielu wyników checkboxami i zapisanie ich jednym przyciskiem; po pojedynczym dodaniu okno pozostaje otwarte.
-- Dokładny opis anime jest natywnym prawym inspectorem. Przycisk **Ukryj opis / Pokaż opis** w toolbarze zwalnia miejsce m.in. dla kalendarza i katalogu sezonowego.
-- Tryb **Sezonowe anime** udostępnia rozwijane sezony z trzech kolejnych lat. Dane pochodzą z AniList i obejmują plakat, tytuły, oficjalną datę premiery, typ, odcinki, gatunki i opis. Nowe anime można dodać bezpośrednio jako `Dropped` albo z innym statusem.
-- Daty katalogowe są zapisywane jako `YYYY-MM-DD`, a w interfejsie wyświetlane w stabilnym formacie angielskim, np. `Apr 12, 2026` (nie `2.026`).
+- **MAL XML import** accepts the native MyAnimeList XML format. An invalid root or missing `<anime>` entries aborts the import; an invalid `series_animedb_id` skips only that record and produces a red report with its line and title. After import, catalog metadata is fetched in batches using the MAL ID, with AniList and Jikan fallback.
+- **Add anime** searches AniList, Jikan, and Kitsu in sequence. Titles, artwork, synopsis, type, episode count, genres, themes, season, year, and studio are stored locally when supplied by the source. Entries without a confirmed MAL ID are clearly marked.
+- **MAL export** creates UTF-8 XML compatible with the MAL import page. It can export only locally changed entries or the entire library, and every exported record uses `update_on_import=1`.
+- The detail inspector provides a rating picker and a manual numeric field. Both controls stay synchronized and values outside 1–10 are rejected.
+- The title menu copies the displayed, English, or Romaji title. The library toolbar can copy all titles currently visible through the active filter.
+- The library supports status, genre, and exact-score filters (including unrated entries), plus ascending and descending score sorting. The global **Titles** switch selects English or Romaji names for display, copying, and sorting.
+- The default library view is a collapsible list: cover art appears on the left and the title, score, and genres share one row. Expanding an entry reveals the synopsis, studio, release date, and additional metadata. **Quick rating** shows only the artwork, title, current score, and synchronized rating controls.
+- **Calendar** reads the exact next episode number and airing time from AniList for library entries marked `Watching`, groups airings by day, and provides a quick action to mark released episodes watched. Progress changes are marked for MAL export.
+- Calendar requests are batched for larger libraries and preserve partial results when AniList rejects one request. HTTP, GraphQL, and decoding details are surfaced in the error message.
+- **Add anime** supports selecting multiple search results with checkboxes and saving them in one operation; after a single add, the sheet remains open.
+- The full description appears in a native right-hand inspector. **Hide description / Show description** frees space for the calendar and seasonal catalog.
+- **Seasonal anime** provides expandable catalogs for three consecutive years. AniList supplies posters, titles, official release dates, type, episode count, genres, and synopsis. A catalog item can be added directly as `Dropped` or with another status.
+- Catalog dates are stored as `YYYY-MM-DD` and displayed in a stable English format such as `Apr 12, 2026`.
 
-Podczas ostatniej weryfikacji projekt skompilowano pomyślnie poleceniem `xcodebuild` w konfiguracji Debug dla architektur Apple Silicon i Intel.
+## Safe two-way MyAnimeList synchronization
 
-## Bezpieczna synchronizacja dwukierunkowa MAL
+The **Synchronize MAL** button opens a controlled, four-step process. AnimeVault remains the authoritative local database:
 
-Przycisk **Synchronizuj MAL** otwiera kontrolowany, czteroetapowy proces. AnimeVault jest bazą nadrzędną:
+1. Enter the MAL Client ID and the exact redirect URI `animevault://oauth/mal`, then connect through OAuth2/PKCE. Access and refresh tokens, together with any client secret, are stored in the macOS Keychain rather than in settings or SQLite.
+2. Choose **Check changes and create backup**. The app only reads MAL, then writes a local JSON snapshot, XML export, and remote-state snapshot. Nothing is changed on MAL at this stage.
+3. Review the plan. Local edits are marked for upload. Anime that exists only on MAL is not selected by default. Differences for entries already present locally are displayed but ignored.
+4. Choose **Execute selected operations**. AnimeVault sends only status, score, and watched episode count to MAL. An entry that exists only on MAL can be added only after explicit selection; the imported status is copied while local score and progress start at zero.
 
-1. Zapisz `MAL Client ID` i dokładny redirect URI `animevault://oauth/mal`, następnie połącz konto przez OAuth2/PKCE. Token, refresh token i ewentualny client secret są przechowywane w macOS Keychain, a nie w zwykłych ustawieniach ani bazie SQLite.
-2. Kliknij **Sprawdź zmiany i utwórz backup**. Aplikacja tylko odczytuje MAL, a następnie zapisuje lokalny snapshot JSON, eksport XML i snapshot zdalnego stanu. Na tym etapie nic nie zmienia na MAL.
-3. Sprawdź plan. Lokalne zmiany do wysłania są zaznaczone, natomiast anime istniejące wyłącznie na MAL domyślnie nie są zaznaczone. Różnice dotyczące już istniejących lokalnych wpisów są tylko pokazane i ignorowane.
-4. Kliknij **Wykonaj zaznaczone operacje**. Do MAL trafiają wyłącznie status, ocena i liczba obejrzanych odcinków. Z MAL można dodać brakujący wpis wyłącznie po ręcznym zaznaczeniu; kopiowany jest wtedy tylko status, a lokalna ocena i postęp wynoszą 0.
+Every operation receives its own success or failure log. Requests run sequentially, retrying 429 and 5xx responses; a 401 response triggers one token refresh. A logical library backup is created daily at launch, with additional snapshots before synchronization and restoration.
 
-Każda operacja ma osobny log powodzenia lub błędu. Żądania są wykonywane kolejno, z ponowieniem dla `429` i `5xx`; `401` uruchamia pojedyncze odświeżenie tokenu. Codziennie przy uruchomieniu aplikacji powstaje logiczny backup biblioteki. Przed synchronizacją i przed przywróceniem kopii tworzony jest dodatkowy snapshot.
+Application backups are stored in `~/Library/Application Support/AnimeVault/Backups/LibrarySnapshots/`. Before replacing the active library, the app automatically creates a `BeforeRestore` copy.
 
-Backupy aplikacji znajdują się w `~/Library/Application Support/AnimeVault/Backups/LibrarySnapshots/`. Można je przywrócić w panelu synchronizacji; przed zastąpieniem bieżącej biblioteki aplikacja automatycznie tworzy kopię `BeforeRestore`.
+### Register the app with MAL
 
-### Rejestracja aplikacji MAL
+1. Open the [MAL API client configuration](https://myanimelist.net/apiconfig) and create a client for private use.
+2. Set the redirect URI exactly to `animevault://oauth/mal`. The `animevault` URL scheme is registered in the project's `Info.plist`.
+3. Enter the Client ID in the synchronization panel. Leave Client Secret empty if MAL permits a public desktop client to exchange the authorization code with PKCE. A secret entered into the app is safer in Keychain than in source code, but a desktop binary cannot guarantee that a secret can never be extracted. If MAL requires a secret and stronger protection is needed, move token exchange to a small backend.
+4. Connect the account and run **Check changes** first. Review the plan and backup before approving the first upload.
 
-1. Otwórz panel klientów API MAL: <https://myanimelist.net/apiconfig> i utwórz klienta do prywatnego użytku.
-2. Ustaw redirect URI dokładnie na `animevault://oauth/mal`. Schemat `animevault` jest już zarejestrowany w `Info.plist` projektu.
-3. Skopiuj Client ID do panelu synchronizacji. Client secret pozostaw pusty, jeżeli MAL pozwala klientowi publicznemu wymieniać kod z PKCE. Sekret wpisany w aplikacji jest bezpieczniejszy w Keychain niż w kodzie, ale aplikacja desktopowa nie potrafi zagwarantować, że sekret nigdy nie zostanie wydobyty. Jeżeli MAL wymusi sekret i ochrona ma być silniejsza, wymianę tokenu trzeba przenieść na własny backend.
-4. Połącz konto i najpierw wykonaj wyłącznie **Sprawdź zmiany**. Zweryfikuj plan oraz utworzony backup, zanim zatwierdzisz pierwszą wysyłkę.
+The final token exchange and write operations cannot be tested without a real MAL Client ID, a matching redirect URI, and account consent. The app never synchronizes in the background and never sends list data without an explicit user action.
 
-Bez prawdziwego `MAL Client ID`, zgodnego redirect URI i zgody konta nie da się przetestować końcowej wymiany tokenów ani rzeczywistego zapisu w API. Kod nie wykonuje synchronizacji w tle i nigdy nie wysyła danych bez kliknięcia przez użytkownika.
+## Anime catalog integration
 
-## Moduł integracji katalogów anime
-
-Kod znajduje się w `AnimeVault/Services/AnimeAPI/` i jest podzielony według odpowiedzialności:
+The integration layer lives in `AnimeVault/Services/AnimeAPI/` and is separated by responsibility:
 
 ```text
 AnimeAPI/
-├── UnifiedAnime.swift             # wspólny, Codable model odpowiedzi
-├── AnimeProvider.swift            # protokół każdego źródła
-├── AnimeProviderService.swift     # registry, aggregateSearch i deduplikacja
-├── HTTPClient.swift               # timeout, retry/backoff, cache TTL
-├── AnimeAPIConfiguration.swift    # konfiguracja ENV
-├── AnimeAPIError.swift            # typowane błędy
-├── MALProvider.swift              # official MAL REST v2
-├── MALOAuthPKCE.swift             # osobny OAuth2/PKCE dla przyszłej listy użytkownika
-├── AniListProvider.swift          # publiczne GraphQL
-├── JikanProvider.swift            # publiczne REST v4
-└── KitsuProvider.swift            # publiczne JSON:API
+├── UnifiedAnime.swift             # shared Codable response model
+├── AnimeProvider.swift            # provider protocol
+├── AnimeProviderService.swift     # registry, aggregation, and deduplication
+├── HTTPClient.swift               # timeout, retry/backoff, and TTL cache
+├── AnimeAPIConfiguration.swift    # environment configuration
+├── AnimeAPIError.swift             # typed errors
+├── MALProvider.swift               # official MAL REST v2
+├── MALOAuthPKCE.swift              # OAuth2/PKCE helper
+├── AniListProvider.swift           # public GraphQL
+├── JikanProvider.swift             # public REST v4
+└── KitsuProvider.swift             # public JSON:API
 ```
 
-`UnifiedAnime` ma jednolity kontrakt: `id`, `source` (`mal`, `anilist`, `jikan`, `kitsu`), tytuły, opis, odcinki, status, ocenę, gatunki, obraz, banner, URL, daty, studia i materiał źródłowy. Dodatkowo zachowuje `malID`, typ, romaji, tematy i rok — są potrzebne interfejsowi oraz eksportowi MAL.
+`UnifiedAnime` provides one contract: `id`, `source` (`mal`, `anilist`, `jikan`, or `kitsu`), titles, synopsis, episodes, status, score, genres, artwork, banner, URL, dates, studios, and source material. It also retains `malID`, type, Romaji title, themes, and year for the UI and MAL export.
 
-### Konfiguracja ENV
+### Environment configuration
 
-W Xcode otwórz **Product → Scheme → Edit Scheme → Run → Arguments** i dodaj wyłącznie potrzebne wpisy:
+In Xcode, open **Product → Scheme → Edit Scheme → Run → Arguments** and add only the values you need:
 
 ```text
 MAL_CLIENT_ID=
@@ -98,25 +96,24 @@ KITSU_CLIENT_ID=
 KITSU_CLIENT_SECRET=
 ```
 
-Katalogowe odczyty AniList, Jikan i Kitsu działają anonimowo. Official MAL wymaga `MAL_CLIENT_ID` nawet do katalogu. `MAL_CLIENT_SECRET`, jak każdy sekret w aplikacji desktopowej, nie powinien być wkompilowany w binarkę produkcyjną; moduł `MALOAuthPKCE` przygotowuje URL autoryzacji i żądanie wymiany kodu dla późniejszego, bezpieczniejszego przepływu OAuth/PKCE.
+Public catalog reads from AniList, Jikan, and Kitsu work without login. The official MAL catalog requires `MAL_CLIENT_ID`. Do not compile `MAL_CLIENT_SECRET` into a production desktop binary; `MALOAuthPKCE` prepares the OAuth/PKCE flow for a safer exchange.
 
-### Użycie w Swift
+### Swift usage
 
 ```swift
 let service = AnimeProviderService.shared
 
-// Pojedyncze źródło
-let anime = try await service.searchAnime(query: "naruto", source: .anilist, limit: 10)
+let results = try await service.searchAnime(query: "naruto", source: .anilist, limit: 10)
 let details = try await service.getAnimeDetails(id: "20", source: .anilist)
 
-// Równolegle: MAL + AniList + Jikan + Kitsu.
-// Błąd jednego źródła jest w `failures`, wyniki pozostałych zostają zachowane.
+// Concurrent search across the configured sources. A failed source is reported
+// in `failures`; results from the remaining sources are retained.
 let aggregate = await service.aggregateSearch(query: "naruto", limit: 10)
 print(aggregate.anime)
 print(aggregate.failures)
 ```
 
-Przykładowe odpowiedzi z każdego adaptera są mapowane do tego samego kształtu:
+All adapters map their responses to the same shape:
 
 ```json
 {
@@ -133,11 +130,11 @@ Przykładowe odpowiedzi z każdego adaptera są mapowane do tego samego kształt
 }
 ```
 
-`AnimeHTTPClient` ustawia 20-sekundowy timeout, przechowuje odpowiedzi katalogowe w pamięci przez TTL (domyślnie 120 s) i ponawia żądania `429` oraz `5xx` z wykładniczym backoffem oraz obsługą `Retry-After`. Błędy 404, tokenu 401/403, limitu, timeoutu, dekodowania i niedostępności są zwracane jako `AnimeAPIError`.
+`AnimeHTTPClient` uses a 20-second timeout, stores catalog responses in an in-memory TTL cache (120 seconds by default), and retries 429 and 5xx responses with exponential backoff and `Retry-After` support. 404, authorization, rate-limit, timeout, decoding, and availability failures are returned as `AnimeAPIError` values.
 
-### Minimalny endpoint backendowy (opcjonalny)
+### Optional backend endpoint
 
-Aplikacja macOS nie wystawia HTTP API, ale ten sam moduł można włączyć do targetu Vapor. Poniżej minimalny endpoint `GET /api/anime/search?q=naruto&source=anilist`:
+The macOS app does not expose HTTP routes, but the same service can be used from a Vapor target. A minimal `GET /api/anime/search?q=naruto&source=anilist` route looks like this:
 
 ```swift
 import Vapor
@@ -159,12 +156,16 @@ func routes(_ app: Application) throws {
 }
 ```
 
-### Decyzje architektoniczne
+## Architectural decisions
 
-- **MAL**: oficjalne źródło i właściwy wybór dla danych/list użytkownika po OAuth2.
-- **AniList**: najlepsze do elastycznych, oszczędnych zapytań GraphQL; publiczny katalog nie wymaga tokenu.
-- **Jikan**: prosty publiczny REST, ale nieoficjalny i tylko do odczytu.
-- **Kitsu**: dodatkowy katalog JSON:API, przydatny do poszerzania wyników.
-- Provider implementuje jedynie `AnimeProvider`; mapowanie formatu zewnętrznego pozostaje wewnątrz jego pliku, a zachowania sieciowe są wspólne w `AnimeHTTPClient`.
+- **MAL** is the official source and the right choice for authenticated user lists.
+- **AniList** is the most flexible source for public GraphQL catalog queries.
+- **Jikan** provides a simple public REST interface, but it is unofficial and read-only.
+- **Kitsu** provides a useful additional catalog in JSON:API format.
+- Providers map their own DTOs to `UnifiedAnime`, while shared timeout, retry, cache, and error behavior remains in `AnimeHTTPClient`.
 
-Aby dodać nowe źródło, utwórz typ zgodny z `AnimeProvider`, przemapuj jego DTO na `UnifiedAnime`, a następnie zarejestruj go w słowniku `AnimeProviderService`. Dzięki temu wyszukiwanie pojedynczego źródła, agregacja, retry i deduplikacja nie wymagają zmian.
+To add another source, implement `AnimeProvider`, map its DTOs to `UnifiedAnime`, and register the provider in `AnimeProviderService`. Search, aggregation, retry, and deduplication then remain unchanged.
+
+## Security and public releases
+
+The repository must not contain a personal SQLite database, backups, Keychain data, OAuth tokens, Client Secrets, signing certificates, or `.env` files. User-specific synchronization credentials belong in the local macOS Keychain. For distribution to other Macs, build with **Release**, sign with **Developer ID Application**, and notarize with Apple. An unsigned archive may be blocked by Gatekeeper.
