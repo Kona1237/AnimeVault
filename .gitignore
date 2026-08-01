@@ -1,0 +1,32 @@
+# macOS
+.DS_Store
+
+# Xcode i artefakty kompilacji
+DerivedData/
+build/
+dist/
+xcuserdata/
+*.xcuserstate
+*.xcarchive
+*.dSYM
+*.dSYM.zip
+
+# Lokalne dane aplikacji i kopie zapasowe
+Backups/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.db
+*.db-shm
+*.db-wal
+
+# Sekrety i materiały do podpisywania
+.env
+.env.*
+!.env.example
+Secrets.xcconfig
+*.p12
+*.cer
+*.mobileprovision
+*.pem
+*.key
