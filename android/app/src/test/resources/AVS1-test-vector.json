@@ -1,0 +1,11 @@
+{
+  "masterKeyHex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+  "kind": 2,
+  "sequence": 42,
+  "timestamp": 1700000000,
+  "deviceID": "demo-łódź",
+  "nonceHex": "a0a1a2a3a4a5a6a7a8a9aaab",
+  "payloadUtf8": "{\"type\":\"synthetic\",\"message\":\"AVS1 demo ✓\"}",
+  "envelopeBase64": "QVZTMQEAAioAAAAAAAAAAPFTZQAAAAAMZGVtby3FgsOzZMW6oKGio6SlpqeoqaqrLgAAAMJuF4amf2ECDj9ZSP1mTtUZDLlycrL4SUvqY59sCnVmdzXLXo59NLD9EbeG+UD0c2FSnC+5tpMmoteODE8b",
+  "sha256Hex": "1ef185011cc0c5a09e38ede749fb6b5482c2eda28c210268798e72a3746bdeec"
+}

@@ -1,0 +1,1 @@
+- [Odbiór AnimeVault](.agents/skills/verify-animevault/SKILL.md)
