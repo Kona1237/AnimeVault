@@ -1,0 +1,10 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <activity android:name=".MigrationLabActivity" android:exported="true" />
+        <activity android:name=".LabPlayerActivity" android:exported="false" />
+        <activity android:name=".LargePlayerActivity" android:exported="false" />
+        <activity android:name=".LabCoverFramesActivity" android:exported="false" />
+        <activity android:name=".ResumeDocumentLabActivity" android:exported="false" />
+        <activity android:name=".ReviewLabActivity" android:exported="false" />
+    </application>
+</manifest>

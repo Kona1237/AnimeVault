@@ -345,9 +345,9 @@ class AndroidWave1BTest {
     @Test
     fun hubAcceptsOnlyHttpsOrigins() {
         val rejected = listOf(
-            "http://127.0.0.1", "http://localhost", "http://[::1]", "http://10.0.0.1",
-            "http://192.168.10.1", "http://100.64.0.1", "http://example.test",
-            "https://user@example.test", "https://example.test/prefix", "https://example.test/?q=test",
+            "http://127.0.0.1", "http://localhost", "http://[::1]", "http://192.0.2.1",
+            "http://198.51.100.1", "http://203.0.113.1", "http://example.test",
+            "https://${testAuthority("fixture", "vault.example")}", "https://example.test/prefix", "https://example.test/?q=test",
             "https://example.test/#fragment", "https://example.test:0",
         )
         rejected.forEach { address ->

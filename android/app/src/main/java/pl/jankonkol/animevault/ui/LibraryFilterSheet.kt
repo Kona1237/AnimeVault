@@ -43,7 +43,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -61,10 +60,9 @@ import pl.jankonkol.animevault.data.LibraryFacet
 import pl.jankonkol.animevault.data.LibraryFacetCount
 import pl.jankonkol.animevault.data.LibraryFacetKind
 import pl.jankonkol.animevault.data.LibraryFilters
+import pl.jankonkol.animevault.data.LibraryLookup
 import pl.jankonkol.animevault.data.LibrarySearchResult
 import pl.jankonkol.animevault.data.LibraryStatus
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import pl.jankonkol.animevault.data.DnaPreset
 import pl.jankonkol.animevault.data.RatingSort
 import pl.jankonkol.animevault.data.UNRATED_SCORE
@@ -112,16 +110,16 @@ internal fun ratingLabel(score: Int): String = if (score == UNRATED_SCORE) "Nieo
 @Composable
 internal fun LibraryFilterSheet(
     filters: LibraryFilters,
-    search: (LibraryFilters) -> LibrarySearchResult,
+    search: LibraryLookup,
     currentResult: LibrarySearchResult?,
     onFilters: (LibraryFilters) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var draft by rememberSaveable(stateSaver = LibraryFiltersSaver) { mutableStateOf(filters) }
     var query by rememberSaveable { mutableStateOf("") }
-    val result by produceState(currentResult, search, draft) {
-        value = withContext(Dispatchers.Default) { search(draft) }
-    }
+    val mainSearchActive = search.query.isNotBlank() || filters.activeCount > 0
+    val result = (if (draft == filters && mainSearchActive) currentResult else currentSearchResult(search, draft))
+        ?.takeUnless { it.provisional }
     val grid = rememberLazyGridState()
     LaunchedEffect(query) { grid.scrollToItem(0) }
     val facetTiles = result?.tiles.orEmpty()

@@ -37,6 +37,9 @@ internal fun SettingsScreen(
     onTitleLanguage: (TitleLanguage) -> Unit,
 ) {
     SyncScreen(services, vault, scope, busy, visible, onBusy) { paired ->
+        if (vault.awaitingPairing || vault.migration != null) {
+            item(key = "migration") { MigrationSettings(services,vault.migration,busy) }
+        }
         item(key = "appearance") {
             VaultCard(padding = PaddingValues(14.dp), spacing = 6.dp) {
                 Text("Wygląd i tytuły", style = MaterialTheme.typography.titleMedium)
@@ -53,6 +56,11 @@ internal fun SettingsScreen(
                 }
             }
         }
+        item(key = "portable") { PortableSettings(services) }
+        item(key = "alerts") { AlertSettings() }
+        item(key = "granite") { GraniteSettings() }
+        item(key = "player") { PlayerSourceCard() }
+        item(key = "covers") { CoverSettings(vault, paired, services::scheduleOutbox) }
         item(key = "about") {
             val entries = vault.bundle.libraryEntries
             val tagCount = remember(entries) {

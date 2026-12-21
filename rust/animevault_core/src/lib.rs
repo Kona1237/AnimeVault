@@ -67,6 +67,12 @@ pub fn validate(line: &[u8]) -> Option<Observation> {
                 | "CATALOG"
                 | "CALENDAR"
                 | "RECOMMENDATIONS"
+                | "COVER_CACHE"
+                | "PLAYBACK"
+                | "ALERTS"
+                | "SEMANTIC"
+                | "EXPORT"
+                | "IMPORT"
                 | "SAMPLE"
         )
     {
@@ -75,13 +81,14 @@ pub fn validate(line: &[u8]) -> Option<Observation> {
     (instant(&r.ts)
         && uuid4(&r.session_id)
         && r.module == "android"
-        && matches!(r.status.as_str(), "OK" | "ERROR")
+        && (matches!(r.status.as_str(), "OK" | "ERROR")
+            || (r.status == "CANCELLED" && r.event == "SEARCH" && r.error_code == "NONE"))
         && matches!(
             r.error_code.as_str(),
             "NONE" | "IO" | "INVALID" | "UNEXPECTED"
         ))
     .then_some(Observation {
-        required_index,
+        required_index: required_index.filter(|_| r.status != "CANCELLED"),
         error: r.status == "ERROR",
     })
 }

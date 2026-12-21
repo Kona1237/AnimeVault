@@ -15,6 +15,10 @@ REPORT = ANDROID / ".verification/verify-animevault.json"
 CASES = ("libraryRoundTrip", "privacyAndRotation", "boundedQueueAndShortSession", "storageFailureIsIsolated", "eventVocabularyAndFlush")
 
 
+PRIVACY_CASES = ("privateFailureDetailsNeverEnterProductEvents",
+                 "successfulSearchNeverLogsQueryOrMatchingEntryAcrossRotations")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--force-failure", action="store_true")
@@ -42,10 +46,15 @@ def main():
             test = "pl.jankonkol.animevault.TelemetryTest"
             proc = run(["./gradlew", "--offline", "--max-workers=2", ":app:testDebugUnitTest",
                         "--tests", test, "--rerun"], ANDROID)
-            result("android_jvm", proc.returncode == 0, {"exit": proc.returncode})
+            cases = []
             if proc.returncode == 0:
                 suite = ET.parse(ANDROID/f"app/build/test-results/testDebugUnitTest/TEST-{test}.xml")
                 cases = suite.findall("testcase")
+            privacy = sum(1 for name in PRIVACY_CASES
+                          if [len(c) for c in cases if c.get("name") == name] == [0])
+            result("android_jvm", proc.returncode == 0 and privacy == len(PRIVACY_CASES),
+                   {"exit": proc.returncode, "privacy_cases": privacy})
+            if proc.returncode == 0:
                 for name in CASES:
                     found = [c for c in cases if c.get("name") == name]
                     result(name, len(found) == 1 and len(found[0]) == 0, {"executions": len(found)},

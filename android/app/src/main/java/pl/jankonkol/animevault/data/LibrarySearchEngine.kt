@@ -1,7 +1,63 @@
 package pl.jankonkol.animevault.data
 
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import pl.jankonkol.animevault.Event
 import pl.jankonkol.animevault.Telemetry
+
+
+// A generation owns the two indexes. A cancelled query can leave reusable
+// construction running, but only its own active coroutine may publish a result.
+internal class LibrarySearchSnapshot(
+    val rows: List<LibraryEntry>,
+    private val titles: TitleFts = TitleFts(rows),
+    private val lifetime: Job = Job(),
+) : Lazy<LibrarySearchEngine> by lazy({ LibrarySearchEngine(rows, titles, lifetime) }), AutoCloseable {
+    @Volatile private var ftsAttempted = false
+
+    fun cold(hybrid: Boolean) = !isInitialized() || (hybrid && !ftsAttempted)
+
+    fun prepareTitles() {
+        if (!ftsAttempted) {
+            titles.ready(lifetime)
+            ftsAttempted = true
+        }
+    }
+
+    fun retire() = lifetime.cancel()
+    override fun close() {
+        retire()
+        titles.close()
+    }
+}
+
+internal data class LibraryLookup(
+    val engine: Lazy<LibrarySearchEngine>,
+    val query: String,
+    val language: TitleLanguage,
+    val hybrid: Boolean,
+) {
+    fun preview(filters: LibraryFilters, job: Job): LibrarySearchResult? {
+        job.ensureActive()
+        val snapshot = engine as? LibrarySearchSnapshot ?: return null
+        if (!snapshot.cold(hybrid) || query.isBlank()) return null
+        return LibrarySearchEngine.preview(snapshot.rows, query, filters, job)
+    }
+
+    fun resolve(filters: LibraryFilters, job: Job): LibrarySearchResult {
+        job.ensureActive()
+        val index = engine.value
+        job.ensureActive()
+        if (hybrid && query.isNotBlank()) {
+            (engine as? LibrarySearchSnapshot)?.prepareTitles()
+            job.ensureActive()
+        }
+        val titleFor = { entry: LibraryEntry -> entry.displayTitle(language) }
+        return if (hybrid) index.hybrid(query, filters, job, titleFor)
+        else index.search(query, filters, job, titleFor)
+    }
+}
+
 internal enum class LibraryFacetKind { GENRE, DNA, TAG, ROMANCE }
 
 internal data class LibraryFacet(val kind: LibraryFacetKind, val key: String)
@@ -25,6 +81,8 @@ internal data class LibraryFacetCount(val facet: LibraryFacet, val label: String
 
 internal data class LibraryCompatibility(val matchedCount: Int, val total: Int, val strength: Int)
 
+internal enum class MatchReason { EXACT, PREFIX, FRAGMENT, SEMANTIC }
+
 internal data class LibrarySearchResult(
     val entries: List<LibraryEntry>,
     val compatibilityById: Map<String, LibraryCompatibility>,
@@ -33,10 +91,32 @@ internal data class LibrarySearchResult(
     val allRatingCount: Int,
     val scoreCounts: Map<Int, Int>,
     val tiles: List<LibraryFacetCount>,
+    val reasons: Map<String, MatchReason> = emptyMap(),
+    val provisional: Boolean = false,
 )
 
-internal class LibrarySearchEngine(entries: List<LibraryEntry>) {
-    private val index = entries.map(::IndexedEntry)
+internal class LibrarySearchEngine(
+    entries: List<LibraryEntry>,
+    private val titles: TitleFts = TitleFts(entries),
+    lifetime: Job? = null,
+) : AutoCloseable {
+    val ftsReady get() = titles.ready()
+    override fun close() = titles.close()
+    fun hybrid(query: String, filters: LibraryFilters = LibraryFilters(), job: Job? = null,
+        titleFor: (LibraryEntry) -> String = LibraryEntry::title): LibrarySearchResult =
+        Telemetry.trace(Event.SEARCH) { titles.rerank(query, search(query, filters, job, titleFor), job) }
+
+    // Bound the cache to one filter on this immutable library snapshot.
+    private var pool: Pair<LibraryFilters, List<LibraryEntry>>? = null
+    @Synchronized fun semanticPool(filters: LibraryFilters): List<LibraryEntry> {
+        pool?.let { if (it.first == filters) return it.second }
+        return search("", filters).entries.also { pool = filters to it }
+    }
+
+    private val index = entries.mapIndexed { i, row ->
+        if (i % 128 == 0) lifetime?.ensureActive()
+        IndexedEntry(row)
+    }
     private val facetLabels = buildMap {
         DnaPreset.entries.forEach { put(LibraryFacet(LibraryFacetKind.DNA, it.id), it.label) }
         RomanceDynamic.entries.forEach { put(LibraryFacet(LibraryFacetKind.ROMANCE, it.wire), it.label) }
@@ -70,23 +150,28 @@ internal class LibrarySearchEngine(entries: List<LibraryEntry>) {
     fun search(
         query: String,
         filters: LibraryFilters = LibraryFilters(),
+        job: Job? = null,
         titleFor: (LibraryEntry) -> String = LibraryEntry::title,
     ): LibrarySearchResult = Telemetry.trace(Event.SEARCH) {
+        job?.ensureActive()
         if (filters.activeCount > 0) Telemetry.hit(Event.FILTER)
-        val terms = normalizeLibraryText(query).split(' ').filter(String::isNotEmpty)
+        val terms = normalizeSearch(query).split(' ').filter(String::isNotEmpty)
         val (romance, preferences) = filters.facets.partition { it.kind == LibraryFacetKind.ROMANCE }
         val ranked = preferences.size >= 2
-        val textAndPreferences = index.filter { entry ->
+        val textAndPreferences = index.filterIndexed { i, entry ->
+            if (i % 128 == 0) job?.ensureActive()
             terms.all { it in entry.text } && (preferences.isEmpty() || preferences.any { it in entry.facetStrengths })
         }
         val candidates = if (romance.isEmpty()) textAndPreferences else textAndPreferences.filter { entry ->
             romance.any { it in entry.facetStrengths }
         }
+        job?.ensureActive()
         val statusCandidates = candidates.filter { it.matchesRating(filters.selectedRatings) }
         val ratingCandidates = candidates.filter { it.matchesStatus(filters.selectedStatuses) }
         val matching = statusCandidates.filter { it.matchesStatus(filters.selectedStatuses) }
         val facetCounts = IntArray(facetOffsets.size)
-        for (row in matching) {
+        for ((i, row) in matching.withIndex()) {
+            if (i % 128 == 0) job?.ensureActive()
             for (offset in row.offsets) facetCounts[offset]++
         }
         val romanceCounts = textAndPreferences.asSequence()
@@ -97,12 +182,19 @@ internal class LibrarySearchEngine(entries: List<LibraryEntry>) {
             val strengths = preferences.mapNotNull { indexed.facetStrengths[it] }
             indexed.entry.id to LibraryCompatibility(strengths.size, preferences.size, strengths.sum())
         } else emptyMap()
-        val sorted = ratingEntries(entries, null, filters.sort ?: RatingSort.UPDATED, titleFor)
+        job?.ensureActive()
+        val sorted = ratingEntries(entries, null, filters.sort ?: RatingSort.UPDATED) { entry ->
+            job?.ensureActive()
+            titleFor(entry)
+        }
+        job?.ensureActive()
 
         LibrarySearchResult(
             entries = if (ranked) sorted.sortedWith(
-                compareByDescending<LibraryEntry> { compatibility.getValue(it.id).matchedCount }
-                    .thenByDescending { compatibility.getValue(it.id).strength },
+                compareByDescending<LibraryEntry> {
+                    job?.ensureActive()
+                    compatibility.getValue(it.id).matchedCount
+                }.thenByDescending { compatibility.getValue(it.id).strength },
             ) else sorted,
             compatibilityById = compatibility,
             allStatusCount = statusCandidates.size,
@@ -116,6 +208,33 @@ internal class LibrarySearchEngine(entries: List<LibraryEntry>) {
                 facetSortKeys[it.facet] ?: normalizeLibraryText(it.label)
             }),
         )
+    }
+
+    companion object {
+        // Stream a screenful in library order. Never retain a partial index or
+        // report partial facet counts. A rare term must not delay the full search.
+        fun preview(rows: List<LibraryEntry>, query: String, filters: LibraryFilters, job: Job): LibrarySearchResult? {
+            val terms = normalizeSearch(query).split(' ').filter(String::isNotEmpty)
+            if (terms.isEmpty()) return null
+            val (romance, preferences) = filters.facets.partition { it.kind == LibraryFacetKind.ROMANCE }
+            val hits = ArrayList<LibraryEntry>(24)
+            val started = System.nanoTime()
+            for (row in rows) {
+                job.ensureActive()
+                if (System.nanoTime() - started >= 100_000_000L) break
+                if (filters.selectedStatuses.isNotEmpty() && row.status !in filters.selectedStatuses) continue
+                if (filters.selectedRatings.isNotEmpty() && (row.score ?: UNRATED_SCORE) !in filters.selectedRatings) continue
+                val indexed = IndexedEntry(row)
+                if (terms.any { it !in indexed.text }) continue
+                if (romance.isNotEmpty() && romance.none { it in indexed.facetStrengths }) continue
+                if (preferences.isNotEmpty() && preferences.none { it in indexed.facetStrengths }) continue
+                hits.add(row)
+                if (hits.size == 24) break
+            }
+            job.ensureActive()
+            if (hits.isEmpty()) return null
+            return LibrarySearchResult(hits, emptyMap(), 0, emptyMap(), 0, emptyMap(), emptyList(), provisional = true)
+        }
     }
 
     private class IndexedEntry(val entry: LibraryEntry) {
@@ -136,7 +255,7 @@ internal class LibrarySearchEngine(entries: List<LibraryEntry>) {
                 put(LibraryFacet(LibraryFacetKind.TAG, key), tag.rank)
             }
         }
-        val text = normalizeLibraryText(buildList {
+        val text = normalizeSearch(buildList {
             add(entry.title)
             addAll(entry.alternateTitles)
             addAll(entry.genres)
@@ -168,4 +287,14 @@ internal class LibrarySearchEngine(entries: List<LibraryEntry>) {
         fun matchesStatus(statuses: Set<LibraryStatus>) = statuses.isEmpty() || entry.status in statuses
         fun matchesRating(ratings: Set<Int>) = ratings.isEmpty() || (entry.score ?: UNRATED_SCORE) in ratings
     }
+}
+
+// Fold Latin accents without dropping Japanese voicing marks or splitting Hangul.
+private val latinMarks = Regex("(?<=[\\p{sc=Latin}])\\p{M}+")
+private val separators = Regex("[^\\p{L}\\p{N}\\p{M}]+")
+internal fun normalizeSearch(text: String): String {
+    val n = java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFKD)
+        .lowercase(java.util.Locale.ROOT).replace('ł','l').replace(latinMarks,"")
+    return java.text.Normalizer.normalize(n, java.text.Normalizer.Form.NFC)
+        .replace(separators," ").trim()
 }

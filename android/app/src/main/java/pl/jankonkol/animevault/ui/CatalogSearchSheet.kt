@@ -15,10 +15,11 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.platform.LocalContext
 import pl.jankonkol.animevault.data.CatalogGroup
 import pl.jankonkol.animevault.data.catalogTitles
-import pl.jankonkol.animevault.data.offlineTitles
+import pl.jankonkol.animevault.data.OfflineCatalog
 import pl.jankonkol.animevault.data.CATALOG_POSTERS
 import pl.jankonkol.animevault.data.withCatalogPosters
 import pl.jankonkol.animevault.data.searchBatch
+import pl.jankonkol.animevault.data.searchExternalAnime
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.compose.material.icons.Icons
@@ -58,6 +59,18 @@ import pl.jankonkol.animevault.data.MAX_CATALOG_QUERY_LENGTH
 import pl.jankonkol.animevault.data.findLibraryEntry
 import java.io.IOException
 
+internal data class CatalogRequest(val titles: List<String>, val offlineOnly: Boolean, val serial: Int) {
+    suspend fun load(
+        local: (List<String>) -> Map<String, List<LibraryEntry>>,
+        remote: suspend (String) -> List<LibraryEntry> = ::searchExternalAnime,
+        emit: (CatalogGroup) -> Unit,
+    ) {
+        searchBatch(titles, local, search = { if (offlineOnly) emptyList() else remote(it) }) {
+            emit(if (offlineOnly) it.copy(offline = true) else it)
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun CatalogSearchSheet(
@@ -68,9 +81,17 @@ internal fun CatalogSearchSheet(
 ) {
     var query by rememberSaveable { mutableStateOf(initialQuery) }
     val assets = LocalContext.current.assets
+    val catalog = remember(assets) {
+        lazy {
+            OfflineCatalog(assets.open("catalog.tsv").use { it.readBytes() }) {
+                assets.open("catalog.avc").use { it.readBytes() }
+            }
+        }
+    }
     var commas by rememberSaveable { mutableStateOf(false) }
     val titles = remember(query, commas) { catalogTitles(query, commas) }
-    var request by remember { mutableStateOf<Pair<List<String>, Int>?>(null) }
+    var offlineOnly by rememberSaveable { mutableStateOf(false) }
+    var request by remember { mutableStateOf<CatalogRequest?>(null) }
     var groups by remember { mutableStateOf(emptyList<CatalogGroup>()) }
     var expanded by remember { mutableStateOf(false) }
     var searches by remember { mutableStateOf(0) }
@@ -103,7 +124,7 @@ internal fun CatalogSearchSheet(
         groups = emptyList()
         loading = true
         expanded = false
-        request = titles to ++searches
+        request = CatalogRequest(titles, offlineOnly, ++searches)
     }
 
     LaunchedEffect(request) {
@@ -111,8 +132,8 @@ internal fun CatalogSearchSheet(
         try {
             withContext(Dispatchers.IO) {
                 Telemetry.trace(Event.CATALOG) {
-                    searchBatch(active.first, local = { queries ->
-                        assets.open("catalog.tsv").bufferedReader().useLines { offlineTitles(it, queries) }
+                    active.load(local = { queries ->
+                        catalog.value.search(queries)
                             .withCatalogPosters { assets.open(CATALOG_POSTERS) }
                     }) { group -> if (request == active) groups = groups + group }
                 }
@@ -172,6 +193,23 @@ internal fun CatalogSearchSheet(
                 )
                 FilledTonalButton(onClick = { submit() }, enabled = canSearch) { Text("Szukaj") }
             }
+            if (!showSelected) {
+                Row(Modifier.fillMaxWidth().toggleable(
+                    offlineOnly, enabled = !loading && !adding, role = Role.Checkbox,
+                ) {
+                    offlineOnly = it
+                    request = null
+                    groups = emptyList()
+                    error = null
+                }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(offlineOnly, onCheckedChange = null)
+                    Column(Modifier.padding(start = 8.dp)) {
+                        Text("Tylko katalog offline")
+                        if (offlineOnly) Text("Tytuł, alias, fragment od 3 znaków lub link MAL. Bez pobierania okładek.",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
             if ((commas || query.contains(',')) && !showSelected) {
                 Row(Modifier.toggleable(commas, enabled = !loading && !adding, role = Role.Checkbox) {
                     commas = it
@@ -213,10 +251,10 @@ internal fun CatalogSearchSheet(
                 ) {
                     if (!showSelected) {
                         if (groups.any { it.offline && it.rows.isNotEmpty() }) item {
-                            Text("Użyto też lokalnego katalogu MAL · Anime Offline Database (ODbL)", style = MaterialTheme.typography.bodySmall)
+                            Text("Katalog lokalny · Anime Offline Database (ODbL)", style = MaterialTheme.typography.bodySmall)
                         }
                         items(groups.filter { it.rows.isEmpty() }) { group ->
-                            Text((if (group.offline) "Katalog niedostępny, brak lokalnie" else "Brak wyników") + " · " + group.query)
+                            Text((if (offlineOnly) "Brak w katalogu offline" else if (group.offline) "Katalog niedostępny, brak lokalnie" else "Brak wyników") + " · " + group.query)
                         }
                     }
                     items(visible, key = LibraryEntry::id) { item ->
@@ -241,7 +279,7 @@ internal fun CatalogSearchSheet(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
                                 Column(Modifier.weight(1f)) {
-                                    EntrySummary(item, showLibraryState = false) {
+                                    EntrySummary(item, showLibraryState = false, showCover = !offlineOnly) {
                                         if (inLibrary) Text("W bibliotece")
                                         if (batch && !showSelected) {
                                             val source = groups.firstOrNull { item in it.rows }?.query

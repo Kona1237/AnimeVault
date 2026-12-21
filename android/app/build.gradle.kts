@@ -37,6 +37,7 @@ require(!hasReleaseSigning || releaseSigningProperties.none { it.isNullOrBlank()
 }
 
 android {
+    packaging.resources.excludes += "META-INF/versions/9/OSGI-INF/MANIFEST.MF"
     namespace = "pl.jankonkol.animevault"
     compileSdk = 35
 
@@ -68,7 +69,29 @@ android {
         }
     }
 
+    if (providers.gradleProperty("avLab").orNull == "true") {
+        sourceSets.getByName("androidTest").java.srcDir("src/labTest/java")
+        sourceSets.getByName("debug") {
+            java.srcDir("src/lab/java")
+            manifest.srcFile("src/lab/AndroidManifest.xml")
+            assets.srcDir("../.verification/media-assets")
+            if (providers.gradleProperty("graniteFixture").orNull == "true") {
+                assets.srcDir(if (providers.gradleProperty("miniFixture").orNull=="true") "../.verification/granite/mini" else if (providers.gradleProperty("e5Fixture").orNull=="true") "../.verification/granite/e5" else "../.verification/granite/fixture")
+                assets.srcDir("src/lab/semantic")
+            }
+        }
+    }
     buildTypes {
+        debug {
+            if (providers.gradleProperty("avLab").orNull == "true") {
+                applicationIdSuffix = when (providers.gradleProperty("migrationProfile").orNull) {
+                    "source" -> ".source.lab"
+                    "target" -> ".target.lab"
+                    null -> if (providers.gradleProperty("avPeer").orNull == "true") ".lab.peer" else ".lab"
+                    else -> error("Unknown lab profile")
+                }
+            }
+        }
         release {
             signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = true
@@ -113,6 +136,11 @@ tasks.withType<Test>().configureEach {
 }
 
 dependencies {
+    implementation("androidx.media3:media3-exoplayer:1.9.4")
+    implementation("androidx.media3:media3-exoplayer-hls:1.9.4")
+    implementation("androidx.media3:media3-datasource-okhttp:1.9.4")
+    implementation("androidx.media3:media3-ui:1.9.4")
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.24.3")
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.compose.foundation:foundation")
@@ -121,7 +149,8 @@ dependencies {
     implementation("androidx.compose.ui:ui")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("androidx.work:work-runtime-ktx:2.10.1")
-    implementation("io.coil-kt:coil-compose:2.7.0")
+    implementation("io.coil-kt.coil3:coil-compose-core:3.2.0")
+    implementation("io.coil-kt.coil3:coil-network-okhttp:3.2.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
     implementation("org.bouncycastle:bcprov-jdk18on:1.85")
 
@@ -129,3 +158,24 @@ dependencies {
     androidTestImplementation("junit:junit:4.13.2")
     androidTestCompileOnly(files(android.sdkDirectory.resolve("platforms/android-${android.compileSdk}/optional/android.test.base.jar")))
 }
+
+// Compile the same small Rust ranking module for host tests and packaged Android ABIs.
+val discoveryDir = rootProject.file("../rust/animevault_core/android")
+fun nativeTask(name: String, platform: String) = tasks.register<Exec>(name) {
+    inputs.files(fileTree(discoveryDir) { exclude("target/**") })
+    val out = layout.buildDirectory.dir("native/$platform")
+    outputs.dir(out)
+    environment("ANDROID_HOME", android.sdkDirectory.absolutePath)
+    commandLine("bash", discoveryDir.resolve("build.sh"), out.get().asFile, platform)
+}
+val nativeHost = nativeTask("discoveryHost", "host")
+val nativeAndroid = nativeTask("discoveryAndroid", targetAbi ?: "all")
+android.sourceSets.getByName("main").jniLibs.srcDir(nativeAndroid)
+tasks.withType<Test>().configureEach {
+    dependsOn(nativeHost)
+    inputs.files(nativeHost)
+    systemProperty("java.library.path", layout.buildDirectory.dir("native/host").get().asFile)
+}
+
+// AGP resolves jniLibs to directories and can drop the task dependency.
+tasks.named("preBuild") { dependsOn(nativeAndroid) }

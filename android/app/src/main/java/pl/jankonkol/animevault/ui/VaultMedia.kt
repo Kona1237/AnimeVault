@@ -3,6 +3,8 @@ package pl.jankonkol.animevault.ui
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -29,10 +31,14 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
-import coil.ImageLoader
-import coil.compose.AsyncImage
-import coil.disk.DiskCache
-import coil.memory.MemoryCache
+import coil3.ImageLoader
+import okio.Path.Companion.toOkioPath
+import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import coil3.compose.AsyncImage
+import coil3.disk.DiskCache
+import coil3.memory.MemoryCache
 import pl.jankonkol.animevault.data.posterHttpClient
 import pl.jankonkol.animevault.data.posterUrl
 
@@ -40,48 +46,106 @@ import pl.jankonkol.animevault.data.posterUrl
 internal fun Cover(url: String?, modifier: Modifier = Modifier, fit: Boolean = false, malId: Long? = null) {
     val colors = MaterialTheme.colorScheme
     val context = LocalContext.current
+    val offline = VaultCoverCache.offline(context).value
     val primary = remember(url) { posterUrl(url) }
-    var failed by remember(primary, malId) { mutableStateOf(primary == null) }
-    var alternate by remember(primary, malId) { mutableStateOf<String?>(null) }
-    if (failed && malId != null && malId > 0) {
+    var failed by remember(primary, malId, offline) { mutableStateOf(primary == null) }
+    var alternate by remember(primary, malId, offline) { mutableStateOf<String?>(null) }
+    if (!offline && failed && malId != null && malId > 0) {
         LaunchedEffect(primary, malId) {
             alternate = alternatePosters.resolve(malId)?.takeUnless { it == primary }
         }
     }
     val source = if (failed) alternate else primary
+    val shape = remember { RoundedCornerShape(14.dp) }
+    val scale = if (fit) ContentScale.Fit else ContentScale.Crop
+    if (source != null && offline) {
+        val bitmap = remember(source, context) {
+            val cache = VaultCoverCache.loader(context).memoryCache
+            (cache?.get(MemoryCache.Key(source))?.image as? coil3.BitmapImage)?.bitmap
+        }
+        if (bitmap != null) {
+            Image(bitmap.asImageBitmap(), null, modifier.clip(shape).fillMaxSize(), contentScale = scale)
+            return
+        }
+    }
     Box(
-        modifier.clip(RoundedCornerShape(14.dp))
+        modifier.clip(shape)
             .background(Brush.linearGradient(listOf(colors.primaryContainer, colors.surfaceContainerHigh))),
         contentAlignment = Alignment.Center,
     ) {
         Icon(Icons.Default.Star, contentDescription = null, tint = colors.primary.copy(alpha = 0.62f))
         if (source != null) {
             AsyncImage(
-                model = source,
+                model = remember(source, offline, context) { VaultCoverCache.request(context, source, offline) },
                 onError = { failed = true },
                 imageLoader = remember(context) { VaultCoverCache.loader(context) },
                 contentDescription = null,
-                contentScale = if (fit) ContentScale.Fit else ContentScale.Crop,
+                contentScale = scale,
                 modifier = Modifier.fillMaxSize(),
             )
         }
     }
 }
 
-private object VaultCoverCache {
+internal object VaultCoverCache {
+    private var mode: androidx.compose.runtime.MutableState<Boolean>? = null
+
+    @Synchronized fun offline(context: android.content.Context) = mode ?: mutableStateOf(
+        context.getSharedPreferences("covers", 0).getBoolean("offline", false)
+    ).also { mode = it }
+
+    fun request(context: android.content.Context, url: String, offline: Boolean) =
+        coil3.request.ImageRequest.Builder(context).data(url)
+            .networkCachePolicy(if (offline) coil3.request.CachePolicy.DISABLED else coil3.request.CachePolicy.ENABLED)
+            .build()
+
+    fun clear(loader: ImageLoader) {
+        loader.memoryCache?.clear()
+        loader.diskCache?.clear()
+    }
+
     private var imageLoader: ImageLoader? = null
+
+    @Synchronized internal fun useForLab(context: android.content.Context, dir: java.io.File) {
+        check(context.packageName.endsWith(".lab"))
+        offline(context).value = true
+        imageLoader = create(context.applicationContext, dir, posterHttpClient())
+    }
 
     @Synchronized
     fun loader(context: android.content.Context): ImageLoader {
         val app = context.applicationContext
-        return imageLoader ?: ImageLoader.Builder(app)
-            .okHttpClient { posterHttpClient() }
-            .memoryCache { MemoryCache.Builder(app).maxSizeBytes(24 * 1024 * 1024).build() }
-            .diskCache {
-                DiskCache.Builder().directory(app.cacheDir.resolve("covers"))
-                    .maxSizeBytes(64L * 1024 * 1024).build()
+        return imageLoader ?: create(app, app.cacheDir.resolve("covers-v3"), posterHttpClient(),
+            priorities = app.getSharedPreferences("covers", 0)).also { imageLoader = it }
+    }
+
+    fun create(app: android.content.Context, directory: java.io.File, client: okhttp3.OkHttpClient,
+               capacity: Long = 64L * 1024 * 1024,
+               priorities: android.content.SharedPreferences? = null,
+               manifestName: String = "covers"): ImageLoader {
+        val raw = DiskCache.Builder().directory(directory.toOkioPath()).maxSizeBytes(capacity).build()
+        val disk = priorities?.let { TripCoverDisk(raw, it,
+            CoverManifest(app.noBackupFilesDir.resolve("cover-manifest-v1").resolve(manifestName))) } ?: raw
+        return ImageLoader.Builder(app)
+            .components {
+                add(OkHttpNetworkFetcherFactory(callFactory = client))
+                add(coil3.intercept.Interceptor { chain ->
+                    val request = chain.request
+                    if (posterUrl(request.data.toString()) != request.data.toString())
+                        throw java.io.IOException("Blocked cover")
+                    if (request.networkCachePolicy.readEnabled) chain.proceed()
+                    else withContext(Dispatchers.IO) {
+                        val key = request.data.toString()
+                        val snapshot = disk.openSnapshot(key) ?: throw java.io.IOException("Cover not cached")
+                        snapshot.use {
+                            chain.withRequest(request.newBuilder().data(it.data.toFile()).memoryCacheKey(key).build()).proceed()
+                        }
+                    }
+                })
             }
-            .build().also { imageLoader = it }
+            .memoryCache { MemoryCache.Builder().maxSizeBytes(24L * 1024 * 1024).build() }
+            .diskCache(disk)
+            .build()
     }
 }
 

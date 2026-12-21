@@ -22,6 +22,7 @@ import androidx.activity.compose.ReportDrawnWhen
 import kotlinx.serialization.SerializationException
 import pl.jankonkol.animevault.ui.AnimeVaultScreen
 import pl.jankonkol.animevault.ui.AnimeVaultTheme
+import pl.jankonkol.animevault.ui.BatchReviewHost
 import java.io.IOException
 
 class MainActivity : ComponentActivity() {
@@ -51,7 +52,7 @@ class MainActivity : ComponentActivity() {
                     val loaded = services
                     val vault = loaded?.getOrNull()
                     if (vault != null) {
-                        AnimeVaultScreen(vault)
+                        BatchReviewHost(this@MainActivity) { AnimeVaultScreen(vault) }
                     } else {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             if (loaded == null) CircularProgressIndicator()

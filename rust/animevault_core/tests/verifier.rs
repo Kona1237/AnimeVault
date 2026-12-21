@@ -18,6 +18,12 @@ fn parity(row: &str, expected: bool) {
 
 #[test]
 fn ffi_schema() {
+    let cancelled = ROW.replace("READ", "SEARCH").replace("OK", "CANCELLED");
+    parity(&cancelled, true);
+    let observed = validate(cancelled.as_bytes()).unwrap();
+    assert!(!observed.error && observed.required_index.is_none());
+    parity(&cancelled.replace("NONE", "IO"), false);
+    parity(&cancelled.replace("SEARCH", "READ"), false);
     for event in REQUIRED.into_iter().chain([
         "START",
         "EDIT",

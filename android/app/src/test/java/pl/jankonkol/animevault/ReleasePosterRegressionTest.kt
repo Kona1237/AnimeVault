@@ -46,8 +46,8 @@ class ReleasePosterRegressionTest {
                 assertEquals(expected, posterUrl("$prefix//$host$path"))
             }
         }
-        for (authority in listOf("untrusted.test", "localhost", "127.0.0.1", "[::1]", "s4.anilist.co.invalid",
-            "extra.s4.anilist.co", "s4.anilist.co@untrusted.test", "user@s4.anilist.co", "s4.anilist.co:8443")) {
+        for (authority in listOf("untrusted.example", "localhost", "127.0.0.1", "[::1]", "s4.anilist.co.invalid",
+            "extra.s4.anilist.co", "${testAuthority("s4.anilist.co", "untrusted.example")}", "${testAuthority("fixture", "s4.anilist.co")}", "s4.anilist.co:8443")) {
             for (prefix in listOf("https:", "http:", "")) {
                 assertNull(authority, posterUrl("$prefix//$authority$path"))
             }
@@ -57,7 +57,7 @@ class ReleasePosterRegressionTest {
     }
 
     @Test fun blockedCoverCanUseTrustedSyncedArtworkWithoutChangingSource() {
-        val source = winter.copy(coverUrl = "https://untrusted.test/art.jpg")
+        val source = winter.copy(coverUrl = "https://untrusted.example/art.jpg")
         val cover = "https://s4.anilist.co/cover.jpg"
         val event = AiringEntry(source.id, source.title, 1, now.epochSecond, coverUrl = cover, malId = 42)
         val bundle = HubBundlePayload(listOf(source), airingSchedule = listOf(event))
@@ -71,8 +71,8 @@ class ReleasePosterRegressionTest {
             .build()
         assertFalse(client.followRedirects)
         assertFalse(client.followSslRedirects)
-        for (url in listOf("https://untrusted.test/", "http://s4.anilist.co/", "https://s4.anilist.co:8443/",
-            "https://user@s4.anilist.co/")) {
+        for (url in listOf("https://untrusted.example/", "http://s4.anilist.co/", "https://s4.anilist.co:8443/",
+            "https://${testAuthority("fixture", "s4.anilist.co")}/")) {
             val request = Request.Builder().url(url).build()
             assertThrows(IOException::class.java) { client.newCall(request).execute().close() }
         }

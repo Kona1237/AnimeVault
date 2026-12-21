@@ -89,15 +89,19 @@ internal fun RecommendationsScreen(
     val backlogPages = remember(bundle) { bundle.backlogPages() }
     val pages = if (mode == RecommendationMode.BACKLOG) backlogPages else newPages
     val currentPage = pages.visiblePage(state.page)
-    val recommendations = newPages.items(currentPage)
+    val (weights, preferences) = rememberPreferences(bundle.recommendations)
+    val recommendations = remember(newPages, currentPage, weights) {
+        personalize(newPages.items(currentPage), weights)
+    }
     val backlog = backlogPages.items(currentPage)
 
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp)) {
             VaultSegments(RecommendationMode.entries, mode, { mode = it }, RecommendationMode::label)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            if (mode == RecommendationMode.NEW_ANIME) preferences()
             TextButton(
                 enabled = !refreshing,
-                modifier = Modifier.align(Alignment.End),
                 onClick = {
                     refreshing = true
                     state.warning = null
@@ -115,6 +119,7 @@ internal fun RecommendationsScreen(
             ) {
                 Icon(Icons.Default.Refresh, contentDescription = null)
                 Text("Reset")
+            }
             }
             state.warning?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             if (state.exhausted && pages.next(currentPage) == null) {
@@ -134,10 +139,11 @@ internal fun RecommendationsScreen(
                     if (recommendations.isEmpty()) {
                         item { EmptyNotice("Brak nowych rekomendacji", "Sprawdź połączenie z Mac mini w Ustawieniach.") }
                     }
-                    items(recommendations, key = Recommendation::id, contentType = { "recommendation" }) { recommendation ->
+                    items(recommendations, key = { it.item.id }, contentType = { "recommendation" }) { pick ->
+                        val recommendation = pick.item
                         val identity = FeedbackSignal(recommendation.malId, recommendation.title, FeedbackSentiment.LIKE).identity()
                         RecommendationCard(
-                            recommendation,
+                            recommendation, explanation = pick.explanation,
                             title = recommendation.displayTitle(LocalTitleLanguage.current),
                             opinion = feedback[identity],
                             onOpen = { onOpen(recommendation) },
@@ -200,6 +206,7 @@ private val FeedbackReason.label: String
 @Composable
 private fun RecommendationCard(
     item: Recommendation,
+    explanation: String,
     title: String,
     opinion: FeedbackSignal?,
     onOpen: () -> Unit,
@@ -221,6 +228,7 @@ private fun RecommendationCard(
                 TrailerButton(item.trailerUrl)
             }
         }
+        if (explanation.isNotEmpty()) Text(explanation, color = MaterialTheme.colorScheme.primary)
         item.reason?.takeIf(String::isNotBlank)?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
         item.summaryPl?.takeIf(String::isNotBlank)?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

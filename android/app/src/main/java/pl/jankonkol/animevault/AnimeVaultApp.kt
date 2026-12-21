@@ -73,6 +73,16 @@ internal class VaultServices(private val context: Context) {
         }.build()
     }
 
+    suspend fun restorePortable(preview: pl.jankonkol.animevault.data.PortableLibrary.Preview) =
+        withContext(Dispatchers.IO) {
+            syncLock.withLock {
+                Telemetry.trace(Event.IMPORT) {
+                    check(pairing.publicUrl().isBlank())
+                    repository.restorePortable(preview)
+                }
+            }
+        }
+
     suspend fun pairedUrl(): String = withContext(Dispatchers.IO) { pairing.publicUrl() }
 
     suspend fun pairAndSync(url: String, token: String, key: String): HubSyncClient.SyncResult? =
@@ -118,7 +128,7 @@ internal class VaultServices(private val context: Context) {
     suspend fun autoSync(pull: Boolean, foreground: Boolean = false): HubSyncClient.SyncResult? {
         val sync = suspend {
             syncLock.withLock {
-                if (!pull && repository.views.value.pendingDeltaCount == 0) return@withLock null
+                if (!pull && !repository.views.value.hasSendableChanges) return@withLock null
                 val credentials = try {
                     pairing.load()
                 } catch (_: HubHttpsRequired) {
@@ -134,7 +144,7 @@ internal class VaultServices(private val context: Context) {
     private fun syncWith(credentials: HubConnection?, pull: Boolean): HubSyncClient.SyncResult? {
         credentials ?: return null
         return try {
-            Telemetry.trace(Event.SYNC) { client.sync(credentials, pull) }
+            syncAndNotify(context, repository, client, credentials, pull)
         } finally {
             credentials.masterKey.fill(0)
         }
@@ -174,6 +184,7 @@ internal class VaultServices(private val context: Context) {
     }
 
     fun scheduleOutbox() {
+        if (!repository.views.value.hasSendableChanges) return
         val request = OneTimeWorkRequestBuilder<OutboxWorker>()
             .setConstraints(networkRequired)
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
@@ -207,7 +218,7 @@ private suspend fun CoroutineWorker.syncHub(pull: Boolean): androidx.work.Listen
         val services = (applicationContext as AnimeVaultApp).vault
         try {
             val result = services.autoSync(pull)
-            if (result != null && services.repository.views.value.pendingDeltaCount > 0) {
+            if (result != null && services.repository.views.value.hasSendableChanges) {
                 androidx.work.ListenableWorker.Result.retry()
             } else {
                 androidx.work.ListenableWorker.Result.success()

@@ -146,12 +146,12 @@ class AndroidClientUxTest {
               "episodes":12,"season":"winter","status":"Not yet aired","aired":{"from":"2099-01-02T00:00:00+00:00"},
               "synopsis":"Fixture English synopsis.","studios":[{"name":"Fixture Studio"}],
               "genres":[{"name":"Drama"}],
-              "images":{"webp":{"large_image_url":"https://cdn.myanimelist.net@unsafe.test/p.webp"},
+              "images":{"webp":{"large_image_url":"https://${testAuthority("cdn.myanimelist.net", "unsafe.example")}/p.webp"},
                         "jpg":{"image_url":"https://cdn.myanimelist.net/images/anime/test.jpg"}},
-              "trailer":{"youtube_id":"abcdefghijk","url":"https://unsafe.test/trailer"}},
+              "trailer":{"youtube_id":"abcdefghijk","url":"https://unsafe.example/trailer"}},
               {"mal_id":123,"title":"Duplicate"},{"mal_id":-2,"title":"Invalid"},
               {"mal_id":124,"title":"Unsafe media","images":{"jpg":{"image_url":"http://cdn.myanimelist.net/test.jpg"}},
-               "trailer":{"youtube_id":"bad?url=test","url":"https://unsafe.test/trailer"}}]}
+               "trailer":{"youtube_id":"bad?url=test","url":"https://unsafe.example/trailer"}}]}
         """.trimIndent())
         assertEquals(listOf(123L, 124L), entries.map(LibraryEntry::malId))
         assertNull(entries[1].coverUrl)
@@ -190,7 +190,7 @@ class AndroidClientUxTest {
         val mac = """
             {"schemaVersion":1,"hubDeviceID":"test-hub","library":[
                 {"uuid":"98765432-1111-2222-3333-444444444444","title":"Alias","malID":29,
-                 "coverImageURL":"http://untrusted.test/poster","image":" //cdn.myanimelist.net/poster.jpg "},
+                 "coverImageURL":"http://untrusted.example/poster","image":" //cdn.myanimelist.net/poster.jpg "},
                 {"uuid":"01234567-1111-2222-3333-444444444444","title":"Missing","malID":30},
                 {"uuid":"11234567-1111-2222-3333-444444444444","title":"From cache","malID":31}],
              "recommendations":[{"malID":30,"title":"Missing","matchPercentage":95,"image":"https://s4.anilist.co/30.jpg"}]}
@@ -210,8 +210,8 @@ class AndroidClientUxTest {
         deferred.loadCachedKnowledge()
         assertEquals("https://s4.anilist.co/31.jpg", deferred.views.value.bundle.libraryEntries.last().coverUrl)
         assertEquals(1uL, deferred.views.value.knowledgeSequence)
-        assertNull(posterUrl("https://cdn.myanimelist.net@unsafe.test/poster"))
-        assertNull(posterUrl("http://unsafe.test/poster"))
+        assertNull(posterUrl("https://${testAuthority("cdn.myanimelist.net", "unsafe.example")}/poster"))
+        assertNull(posterUrl("http://unsafe.example/poster"))
     }
 
     @Test

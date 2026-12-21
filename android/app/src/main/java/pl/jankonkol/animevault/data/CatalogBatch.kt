@@ -28,15 +28,25 @@ internal suspend fun searchBatch(
     }
 }
 
+internal fun catalogKey(q: String): String {
+    val title = q.trim().replace(Regex("\\s+"), " ")
+    return when {
+        Regex("whisper(?:ing)? (?:me|you) a love son[gc]", RegexOption.IGNORE_CASE).matches(title) -> "whisper me a love song"
+        else -> title.lowercase()
+    }
+}
+
+internal fun catalogEntry(parts: List<String>): LibraryEntry? {
+    val id = parts.first().toLongOrNull() ?: return null
+    val title = parts.getOrNull(3) ?: return null
+    return LibraryEntry("catalog-mal-$id", title, id, alternateTitles = parts.drop(4),
+        year = parts[1].toIntOrNull()?.takeIf { it > 0 },
+        totalEpisodes = parts[2].toIntOrNull()?.takeIf { it > 0 })
+}
+
 internal fun offlineTitles(lines: Sequence<String>, queries: List<String>): Map<String, List<LibraryEntry>> {
     val ids = queries.groupBy { malLinkId(it) }
-    val keys = queries.groupBy { q ->
-        val title = q.trim().replace(Regex("\\s+"), " ")
-        when {
-            Regex("whisper(?:ing)? (?:me|you) a love son[gc]", RegexOption.IGNORE_CASE).matches(title) -> "whisper me a love song"
-            else -> title.lowercase()
-        }
-    }
+    val keys = queries.groupBy(::catalogKey)
     val out = mutableMapOf<String, MutableList<LibraryEntry>>()
     for (line in lines) {
         if (line.startsWith("#")) continue
@@ -46,9 +56,7 @@ internal fun offlineTitles(lines: Sequence<String>, queries: List<String>): Map<
         val hits = (ids[id].orEmpty() + names.flatMap { keys[it.lowercase()].orEmpty() }).distinct()
         for (q in hits) {
             val result = out.getOrPut(q) { mutableListOf() }
-            if (result.size < CATALOG_LIMIT) result.add(LibraryEntry("catalog-mal-$id", names.first(), id,
-                alternateTitles = names.drop(1), year = parts[1].toIntOrNull()?.takeIf { it > 0 },
-                totalEpisodes = parts[2].toIntOrNull()?.takeIf { it > 0 }))
+            if (result.size < CATALOG_LIMIT) catalogEntry(parts)?.let(result::add)
         }
     }
     return out.mapValues { (query, rows) ->

@@ -80,6 +80,7 @@ import pl.jankonkol.animevault.data.posterUrl
 internal fun AnimeDetailScreen(
     entry: LibraryEntry,
     editableStatus: LibraryStatus?,
+    approveTag: suspend (pl.jankonkol.animevault.data.SuggestedTag) -> Unit,
     libraryEntries: List<LibraryEntry>,
     onRelatedSeason: (LibraryEntry) -> Unit,
     onScore: (Int) -> Unit,
@@ -231,6 +232,7 @@ internal fun AnimeDetailScreen(
                 }
             }
         }
+        if (editableStatus != null) item(key = "tag-" + entry.id) { TagSuggestion(entry,approveTag) }
         item(key = "anime-information") { AnimeInformation(entry) { glossaryTarget = it } }
     }
     glossaryTarget?.let { label ->
