@@ -60,7 +60,10 @@ internal fun LibraryEntry.withKnowledge(profile: LibraryEntry?): LibraryEntry {
 internal fun HubBundlePayload.withKnowledge(profiles: Map<Long, LibraryEntry>): HubBundlePayload {
     if (profiles.isEmpty()) return this
     val entriesByMal = libraryEntries.mapNotNull { entry -> entry.malId?.let { it to entry } }.toMap()
-    return copy(libraryEntries = libraryEntries.map { entry ->
+    return copy(recommendations = recommendations.map { item ->
+        val tags = profiles[item.malId]?.tags.orEmpty()
+        if (tags.isEmpty()) item else item.copy(tags = tags)
+    }, libraryEntries = libraryEntries.map { entry ->
         val enriched = entry.withKnowledge(profiles[entry.malId])
         if (enriched.relatedSeasons.isEmpty()) enriched else enriched.copy(
             relatedSeasons = enriched.relatedSeasons.map { season ->

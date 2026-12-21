@@ -15,10 +15,10 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 
 internal enum class Event {
-    START, READ, SAVE, SEARCH, FILTER, OPEN, EDIT, PAIR, SYNC, UPDATE, CATALOG, CALENDAR, RECOMMENDATIONS, SAMPLE
+    START, READ, SAVE, SEARCH, FILTER, OPEN, EDIT, PAIR, SYNC, UPDATE, CATALOG, CALENDAR, RECOMMENDATIONS, COVER_CACHE, PLAYBACK, ALERTS, SEMANTIC, EXPORT, IMPORT, SAMPLE
 }
 
-internal enum class Failure { NONE, IO, INVALID, UNEXPECTED }
+internal enum class Failure { NONE, IO, INVALID, UNEXPECTED, CANCELLED }
 
 internal object Telemetry {
     @Volatile private var sink: LocalEvents? = null
@@ -39,6 +39,7 @@ internal object Telemetry {
             return block()
         } catch (e: Throwable) {
             failure = when (e) {
+                is java.util.concurrent.CancellationException -> if (event == Event.SEARCH) Failure.CANCELLED else Failure.UNEXPECTED
                 is IOException -> Failure.IO
                 is IllegalArgumentException -> Failure.INVALID
                 else -> Failure.UNEXPECTED
@@ -109,8 +110,13 @@ internal class LocalEvents(
                     next = System.nanoTime() + intervalMs * 1_000_000
                 }
                 val lost = dropped.getAndSet(0)
-                val status = if (row.failure == Failure.NONE) "OK" else "ERROR"
-                val line = """{"ts":"${row.ts}","event":"${row.event}","module":"android","status":"$status","error_code":"${row.failure}","duration_ms":${row.duration},"cpu_ms":$cpu,"peak_rss":$peak,"dropped":$lost,"session_id":"$session"}""" + "\n"
+                val status = when (row.failure) {
+                    Failure.NONE -> "OK"
+                    Failure.CANCELLED -> "CANCELLED"
+                    else -> "ERROR"
+                }
+                val code = if (row.failure == Failure.CANCELLED) Failure.NONE else row.failure
+                val line = """{"ts":"${row.ts}","event":"${row.event}","module":"android","status":"$status","error_code":"$code","duration_ms":${row.duration},"cpu_ms":$cpu,"peak_rss":$peak,"dropped":$lost,"session_id":"$session"}""" + "\n"
                 runCatching { synchronized(writeLock) { append(line.toByteArray()) } }
                     .onFailure { dropped.addAndGet(lost + 1) }
             }

@@ -7,3 +7,5 @@
 }
 
 # Kotlin serialization and Compose supply consumer rules. Crypto calls are direct.
+-keep class pl.jankonkol.animevault.ui.DiscoveryNative { *; }
+-keep class ai.onnxruntime.** { *; }

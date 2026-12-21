@@ -146,9 +146,9 @@ internal val LibraryEntry.progress: String
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun EntrySummary(entry: LibraryEntry, showLibraryState: Boolean = true, extraBadge: @Composable () -> Unit = {}) {
+internal fun EntrySummary(entry: LibraryEntry, showLibraryState: Boolean = true, showCover: Boolean = true, extraBadge: @Composable () -> Unit = {}) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
-        Cover(entry.coverUrl, Modifier.width(58.dp).height(82.dp), malId = entry.malId)
+        if (showCover) Cover(entry.coverUrl, Modifier.width(58.dp).height(82.dp), malId = entry.malId)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(entry.displayTitle(LocalTitleLanguage.current), style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (entry.genres.isNotEmpty()) {

@@ -1,5 +1,6 @@
 package pl.jankonkol.animevault.ui
 
+import androidx.compose.runtime.remember
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -38,22 +39,47 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import pl.jankonkol.animevault.R
+import pl.jankonkol.animevault.data.MatchReason
 import pl.jankonkol.animevault.data.LibraryEntry
 import pl.jankonkol.animevault.data.LibraryFacetCount
 import pl.jankonkol.animevault.data.LibraryFilters
+import pl.jankonkol.animevault.data.LibraryLookup
 import pl.jankonkol.animevault.data.LibrarySearchResult
 import pl.jankonkol.animevault.data.collapsedFilterCount
 
 @Composable
 internal fun LibraryScreen(
     result: LibrarySearchResult?,
+    resolvedQuery: String,
+    hybrid: Boolean, onHybrid: (Boolean) -> Unit,
+    allRows: List<LibraryEntry>,
     emptyLibrary: Boolean,
     query: MutableState<String>,
     filters: LibraryFilters,
     onFilters: (LibraryFilters) -> Unit,
-    search: (LibraryFilters) -> LibrarySearchResult,
+    search: LibraryLookup,
     onOpen: (LibraryEntry) -> Unit,
 ) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    val hasGranite = remember(ctx) { Granite.installed(ctx) }
+    var semantic by remember { mutableStateOf(false) }
+    var fusion by remember(search,result,semantic,query.value,filters,allRows) { mutableStateOf<LibrarySearchResult?>(null) }
+    LaunchedEffect(semantic) {
+        if (semantic) try {
+            kotlinx.coroutines.awaitCancellation()
+        } finally {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { Granite.release(ctx,false) }
+        }
+    }
+    LaunchedEffect(search,result,semantic,resolvedQuery,query.value,filters,allRows) {
+        if (semantic && search.hybrid && result != null && !result.provisional && resolvedQuery.isNotBlank() && resolvedQuery == query.value) {
+            fusion = Granite.fuse(ctx, resolvedQuery, result, allRows) {
+                search.engine.value.semanticPool(filters)
+            }
+        }
+    }
+    val expandedRows = fusion?.entries
+    val shown = expandedRows ?: result?.entries.orEmpty()
     var filtersOpen by rememberSaveable { mutableStateOf(false) }
     val listState = rememberLazyListState()
     var previousQuery by rememberSaveable { mutableStateOf(query.value) }
@@ -94,6 +120,22 @@ internal fun LibraryScreen(
                 shape = VaultCardShape,
             )
         }
+        if (query.value.isNotBlank() || hybrid) {
+            androidx.compose.material3.FilterChip(selected=hybrid,onClick={ semantic = false; onHybrid(!hybrid) },
+                label={ Text(if (hybrid) "Trafność · wyłącz ranking" else "Najpierw tytuły i aliasy") })
+        }
+        if (semantic && hasGranite && remember(ctx) { Granite.mini(ctx) }) {
+            Text("MiniLM · Możesz szukać po polsku, angielsku lub japońsku, także w opisach w innym języku.",
+                style = MaterialTheme.typography.bodySmall)
+        }
+        if (hasGranite && (semantic || query.value.isNotBlank())) {
+            androidx.compose.material3.TextButton(onClick = { semantic = !semantic; if (semantic) onHybrid(true) }) {
+                Text(if (semantic) "Wróć do wyników tekstowych" else "Połącz tekst i znaczenie")
+            }
+            if (semantic && query.value.isNotBlank() && expandedRows == null) androidx.compose.material3.LinearProgressIndicator()
+            if (semantic && fusion === result && result != null && MatchReason.EXACT !in result.reasons.values) Text("Dostępne tylko wyniki tekstowe")
+        }
+        if (result?.provisional == true && !semantic) androidx.compose.material3.LinearProgressIndicator()
         VaultList(state = listState, modifier = Modifier.weight(1f).fillMaxWidth()) {
             if (result == null) {
                 item(key = "search-progress") { CircularProgressIndicator(Modifier.size(24.dp)) }
@@ -103,12 +145,22 @@ internal fun LibraryScreen(
                         ActiveLibraryFilters(filters, result.tiles, onFilters)
                     }
                 }
-                if (result.entries.isEmpty()) item(key = "empty", contentType = "empty") {
+                if (shown.isEmpty() && (!semantic || expandedRows != null)) item(key = "empty", contentType = "empty") {
                     if (emptyLibrary) EmptyNotice("Biblioteka jest pusta", "Dodaj anime z katalogu lub połącz się z Mac mini.")
                     else EmptyNotice("Brak wyników", "Zmień zapytanie lub wyczyść filtry.")
                 }
-                items(result.entries, key = { "anime:${it.id}" }, contentType = { "anime" }) { entry ->
+                items(shown, key = { "anime:${it.id}" }, contentType = { "anime" }) { entry ->
                     VaultCard(onClick = { onOpen(entry) }) {
+                        when ((fusion ?: result).reasons[entry.id]) {
+                            MatchReason.EXACT -> Text(when (pl.jankonkol.animevault.data.normalizeSearch(resolvedQuery)) {
+                                pl.jankonkol.animevault.data.normalizeSearch(entry.title) -> "Dokładny tytuł"
+                                else -> "Dokładny alias lub tytuł obcojęzyczny"
+                            })
+                            MatchReason.PREFIX -> Text("Początek słowa")
+                            MatchReason.FRAGMENT -> Text("Fragment tekstu")
+                            MatchReason.SEMANTIC -> Text("Podobne znaczenie opisu lub tytułu")
+                            null -> Unit
+                        }
                         val compatibility = result.compatibilityById[entry.id]
                         EntrySummary(entry) {
                             if (compatibility != null) {

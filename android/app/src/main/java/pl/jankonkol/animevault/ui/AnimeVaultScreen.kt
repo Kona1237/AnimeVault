@@ -57,7 +57,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,7 +72,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.job
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import pl.jankonkol.animevault.R
@@ -81,7 +80,8 @@ import pl.jankonkol.animevault.VaultServices
 import pl.jankonkol.animevault.data.DEFAULT_RATING_SORT
 import pl.jankonkol.animevault.data.LibraryEntry
 import pl.jankonkol.animevault.data.LibraryFilters
-import pl.jankonkol.animevault.data.LibrarySearchEngine
+import pl.jankonkol.animevault.data.LibraryLookup
+import pl.jankonkol.animevault.data.LibrarySearchSnapshot
 import pl.jankonkol.animevault.data.LibrarySearchResult
 import pl.jankonkol.animevault.data.posterUrl
 import pl.jankonkol.animevault.data.LocalVaultRepository
@@ -123,14 +123,16 @@ private fun VaultTabIcon(tab: VaultTab) {
 internal fun AnimeVaultScreen(services: VaultServices) {
     val context = LocalContext.current
     val preferences = remember(context) { context.getSharedPreferences("appearance", android.content.Context.MODE_PRIVATE) }
-    var language by remember(preferences) {
-        val saved = preferences.getString("title_language", null)
+    val profile by services.repository.views.collectAsStateWithLifecycle()
+    val key = languageKey(profile.importedLanguage)
+    var language by remember(key,profile.importedLanguage) {
+        val saved = preferences.getString(key, profile.importedLanguage)
         mutableStateOf(TitleLanguage.entries.find { it.name == saved } ?: TitleLanguage.ENGLISH)
     }
-    CompositionLocalProvider(LocalTitleLanguage provides language) {
+    CompositionLocalProvider(LocalTitleLanguage provides language, LocalImportedWeights provides profile.importedWeights) {
         VaultContent(services) { selected ->
             language = selected
-            preferences.edit().putString("title_language", selected.name).apply()
+            preferences.edit().putString(key, selected.name).apply()
         }
     }
 }
@@ -170,25 +172,20 @@ private fun VaultContent(services: VaultServices, onTitleLanguage: (TitleLanguag
         state.bundle.withReleaseStatuses(releaseClock, display = true)
     }
     val entries = bundle.libraryEntries
-    val librarySearch = remember(entries) { lazy { LibrarySearchEngine(entries) } }
-    val language = LocalTitleLanguage.current
-    val debouncedQuery by produceState(query.value, query) {
-        snapshotFlow { query.value }.collectLatest { text ->
-            if (text.isNotBlank()) delay(120)
-            value = text
+    val librarySearch = remember(entries) { LibrarySearchSnapshot(entries) }
+    var hybrid by rememberSaveable { mutableStateOf(false) }
+    androidx.compose.runtime.DisposableEffect(librarySearch) {
+        onDispose {
+            librarySearch.retire()
+            Dispatchers.IO.dispatch(kotlin.coroutines.EmptyCoroutineContext) { librarySearch.close() }
         }
     }
-    val searchQuery = debouncedQuery.takeUnless { query.value.isBlank() }.orEmpty()
-    val search = remember(librarySearch, searchQuery, language) {
-        { filters: LibraryFilters -> librarySearch.value.search(searchQuery, filters) { it.displayTitle(language) } }
-    }
-    val needsSearch = searchQuery.isNotBlank() || libraryFilters.activeCount > 0
-    val filtered by produceState<LibrarySearchResult?>(null, search, libraryFilters, needsSearch) {
-        value = if (needsSearch) withContext(Dispatchers.Default) { search(libraryFilters) } else null
-    }
+    val language = LocalTitleLanguage.current
+    val search = LibraryLookup(librarySearch, query.value, language, hybrid)
+    val needsSearch = search.query.isNotBlank() || libraryFilters.activeCount > 0
     // The verified cached rows are immediately usable. Indexing and facet counts
     // are needed only after a search or when the filter sheet is opened.
-    val library = if (needsSearch) filtered else remember(entries, language) {
+    val library = if (needsSearch) currentSearchResult(search, libraryFilters) else remember(entries, language) {
         val recent = ratingEntries(entries, null, RatingSort.UPDATED) { it.displayTitle(language) }
         LibrarySearchResult(recent, emptyMap(), entries.size, emptyMap(), entries.size, emptyMap(), emptyList())
     }
@@ -335,6 +332,9 @@ private fun VaultContent(services: VaultServices, onTitleLanguage: (TitleLanguag
                     when (tab) {
                         VaultTab.LIBRARY -> key(libraryReset) {
                             LibraryScreen(
+                                allRows = entries,
+                                hybrid = hybrid, onHybrid = { hybrid=it },
+                                resolvedQuery = search.query,
                                 result = library, emptyLibrary = bundle.libraryEntries.isEmpty(),
                                 query = query,
                                 filters = libraryFilters,
@@ -399,6 +399,9 @@ private fun VaultContent(services: VaultServices, onTitleLanguage: (TitleLanguag
                         romajiTitle = entry.romajiTitle ?: anime.romajiTitle,
                     ) ?: standalone ?: anime,
                     editableStatus = entry?.status,
+                    approveTag = { tag -> withContext(Dispatchers.IO) {
+                        services.repository.approveTag(checkNotNull(entry).id,tag)
+                    } },
                     libraryEntries = bundle.libraryEntries, onRelatedSeason = { detail = it },
                     onScore = { score -> edit { services.repository.editDetails(anime, score = score, stamp = it) } },
                     onEpisodeChange = { amount -> edit { services.repository.editDetails(anime, episodeChange = amount, stamp = it) } },
@@ -477,3 +480,24 @@ private fun VaultHeader(
     }
 }
 
+
+internal const val LIBRARY_DEBOUNCE_MS = 120L
+
+/** Changing any input disposes both the pending delay and the old result slot. */
+@Composable
+internal fun currentSearchResult(
+    search: LibraryLookup,
+    filters: LibraryFilters,
+): LibrarySearchResult? = key(search, filters) {
+    produceState<LibrarySearchResult?>(null) {
+        if (search.query.isNotBlank()) {
+            val started = System.nanoTime()
+            if ((search.engine as? LibrarySearchSnapshot)?.cold(search.hybrid) == true) {
+                val preview = withContext(Dispatchers.Default) { search.preview(filters, coroutineContext.job) }
+                if (preview != null) value = preview
+            }
+            delay(LIBRARY_DEBOUNCE_MS - (System.nanoTime() - started) / 1_000_000L)
+        }
+        value = withContext(Dispatchers.Default) { search.resolve(filters, coroutineContext.job) }
+    }.value
+}

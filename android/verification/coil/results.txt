@@ -1,0 +1,38 @@
+coil-base-2.7.0.aar: OK
+coil-core-android-3.7.0.aar: OK
+kotlin-stdlib-2.5.0.jar: OK
+kotlinx-coroutines-core-jvm-1.10.2.jar: OK
+okio-jvm-3.18.2.jar: OK
+okhttp-4.12.0.jar: OK
+2 seed 0 100/100 p50_us=62 p95_us=90 bytes=11557900
+2 seed 1 100/100 p50_us=56 p95_us=148 bytes=11557900
+2 reopen 0 100/100 p50_us=116 p95_us=255 bytes=11557900
+2 reopen 1 100/100 p50_us=80 p95_us=173 bytes=11557900
+3 seed 0 100/100 p50_us=64 p95_us=124 bytes=11557900
+3 seed 1 100/100 p50_us=56 p95_us=82 bytes=11557900
+3 reopen 0 100/100 p50_us=134 p95_us=288 bytes=11557900
+3 reopen 1 100/100 p50_us=85 p95_us=118 bytes=11557900
+3 seed 0 100/100 p50_us=71 p95_us=96 bytes=11557900
+3 seed 1 100/100 p50_us=57 p95_us=71 bytes=11557900
+3 reopen 0 100/100 p50_us=135 p95_us=307 bytes=11557900
+3 reopen 1 100/100 p50_us=86 p95_us=183 bytes=11557900
+2 seed 0 100/100 p50_us=58 p95_us=80 bytes=11557900
+2 seed 1 100/100 p50_us=52 p95_us=74 bytes=11557900
+2 reopen 0 100/100 p50_us=114 p95_us=238 bytes=11557900
+2 reopen 1 100/100 p50_us=69 p95_us=102 bytes=11557900
+3 seed 0 100/100 p50_us=67 p95_us=115 bytes=11557900
+3 seed 1 100/100 p50_us=67 p95_us=91 bytes=11557900
+3 reopen 0 100/100 p50_us=127 p95_us=224 bytes=11557900
+3 reopen 1 100/100 p50_us=85 p95_us=128 bytes=11557900
+2 seed 0 100/100 p50_us=57 p95_us=71 bytes=11557900
+2 seed 1 100/100 p50_us=53 p95_us=89 bytes=11557900
+2 reopen 0 100/100 p50_us=115 p95_us=211 bytes=11557900
+2 reopen 1 100/100 p50_us=72 p95_us=105 bytes=11557900
+2 seed 0 100/100 p50_us=56 p95_us=73 bytes=11557900
+2 seed 1 100/100 p50_us=48 p95_us=68 bytes=11557900
+2 reopen 0 100/100 p50_us=119 p95_us=223 bytes=11557900
+2 reopen 1 100/100 p50_us=79 p95_us=139 bytes=11557900
+3 seed 0 100/100 p50_us=68 p95_us=157 bytes=11557900
+3 seed 1 100/100 p50_us=58 p95_us=124 bytes=11557900
+3 reopen 0 100/100 p50_us=138 p95_us=319 bytes=11557900
+3 reopen 1 100/100 p50_us=83 p95_us=184 bytes=11557900

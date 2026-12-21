@@ -97,6 +97,72 @@ class TelemetryTest {
         assertEquals(3, root.resolve("telemetry").listFiles()!!.size)
     }
 
+    @Test fun successfulSearchNeverLogsQueryOrMatchingEntryAcrossRotations() {
+        val root = folder.newFolder()
+        val marker = java.util.UUID.randomUUID().toString()
+        val queries = listOf("https://example.invalid/$marker", "content://test.invalid/$marker", "山 Łódź $marker")
+        val item = LibraryEntry(marker, queries.joinToString(" "), score = 8)
+        val engine = LibrarySearchEngine(listOf(item))
+        for (query in queries) {
+            val events = LocalEvents(root, limit = 1024, resources = { 1L to 1024L })
+            Telemetry.installForTest(events)
+            try {
+                for (rating in listOf(7, 8)) {
+                    val results = engine.search(query, LibraryFilters(selectedRatings = setOf(rating)))
+                    assertEquals(if (rating == 8) listOf(item) else emptyList(), results.entries)
+                }
+            } finally { drain(events) }
+            val rows = scan(root)
+            assertTrue(rows.any { it["event"]!!.jsonPrimitive.content == "SEARCH" })
+            rows.forEach { row ->
+                assertFalse(listOf(marker, "https:", "content:", ".invalid", "山", "Łódź").any {
+                    row.toString().contains(it, ignoreCase = true)
+                })
+            }
+        }
+        assertEquals(3, root.resolve("telemetry").listFiles()!!.size)
+    }
+
+    @Test fun privateFailureDetailsNeverEnterProductEvents() {
+        val root = folder.newFolder()
+        val mediaId = java.util.UUID.randomUUID().toString()
+        val marker = "https://example.invalid/fixture?media=$mediaId content://test.invalid/document/$mediaId"
+        val events = LocalEvents(root, limit = 1024, resources = { 1L to 1024L })
+        val flows = listOf(Event.SEARCH, Event.SEMANTIC, Event.COVER_CACHE,
+            Event.EXPORT, Event.IMPORT, Event.SAVE, Event.PLAYBACK)
+        Telemetry.installForTest(events)
+        for (flow in flows) {
+            assertThrows(IOException::class.java) {
+                Telemetry.trace(flow) { throw IOException(marker + probes.joinToString()) }
+            }
+        }
+        drain(events)
+        val rows = scan(root)
+        assertTrue(root.resolve("telemetry").listFiles()!!.size >= 2)
+        assertEquals(flows.map { it.name }.toSet(), rows.filter {
+            it["error_code"]!!.jsonPrimitive.content == "IO"
+        }.map { it["event"]!!.jsonPrimitive.content }.toSet())
+        rows.forEach { row ->
+            assertFalse(listOf(mediaId, "https:", "content:", ".invalid", "fixture").any {
+                row.toString().contains(it, ignoreCase = true)
+            })
+        }
+    }
+
+    @Test fun cancelledSearchIsNotAnUnexpectedErrorOrSuccess() {
+        val root = folder.newFolder()
+        val events = LocalEvents(root, resources = { 1L to 1024L })
+        Telemetry.installForTest(events)
+        val job = kotlinx.coroutines.Job().apply { cancel() }
+        assertThrows(java.util.concurrent.CancellationException::class.java) {
+            LibrarySearchEngine(emptyList()).search(probes.first(), job = job)
+        }
+        drain(events)
+        val row = scan(root).single { it["event"]!!.jsonPrimitive.content == "SEARCH" }
+        assertEquals("CANCELLED", row["status"]!!.jsonPrimitive.content)
+        assertEquals("NONE", row["error_code"]!!.jsonPrimitive.content)
+    }
+
     @Test fun eventVocabularyAndFlush() {
         val root = folder.newFolder()
         val events = LocalEvents(root, resources = { 7L to 4096L })

@@ -30,3 +30,13 @@ Secrets.xcconfig
 *.mobileprovision
 *.pem
 *.key
+
+# Local configuration, credentials and raw events
+local.properties
+*.jks
+*.keystore
+secrets/
+*.jsonl
+*.jsonl.*
+!.env.example
+!local.properties.example

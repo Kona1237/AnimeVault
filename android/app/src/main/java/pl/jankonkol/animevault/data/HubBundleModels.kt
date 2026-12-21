@@ -144,6 +144,7 @@ data class Recommendation(
     @EncodeDefault(EncodeDefault.Mode.NEVER) val reason: String? = null,
     @EncodeDefault(EncodeDefault.Mode.NEVER) val score: Double? = null,
     @EncodeDefault(EncodeDefault.Mode.NEVER) val catalogStatus: String? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val tags: List<AnimeTag> = emptyList(),
 ) {
     internal fun asLibraryEntry(id: String) = LibraryEntry(
         id, title, malId, LibraryStatus.INTERESTED, totalEpisodes = totalEpisodes,

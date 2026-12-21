@@ -44,8 +44,15 @@ class LocalVaultRepository(
         val bundleTransfer: BundleTransfer?,
         val macPayload: Boolean,
         val bundleVersion: Int?,
+        val migration: MigrationReview? = null,
+        val awaitingPairing: Boolean = false,
+        val importedLanguage: String? = null,
+        val importedWeights: Map<String,Int>? = null,
         internal val knowledgeSequence: ULong? = null,
-    )
+    ) {
+        val hasSendableChanges: Boolean
+            get() = pendingDeltaCount > 0 && !awaitingPairing && migration == null
+    }
 
 
     @Serializable
@@ -93,17 +100,34 @@ class LocalVaultRepository(
         val bundleVersion: Int? = null,
         val hasRecommendationPages: Boolean = false,
         val hasBacklogPages: Boolean = false,
+        val reviewingImport: Boolean = false,
+        val imported: PortableExtras? = null,
+        val approvedTags: Map<String,Set<String>> = emptyMap(),
     ) {
         fun view(now: Instant, profiles: Map<Long, LibraryEntry>): VaultView {
             val overlay = ClientDeltaPayload.coalesce(
                 sequenceOf(awaitingBundle) + acknowledged.asSequence() + pending.asSequence(),
             )
-            val visible = overlay.applyTo(bundle)
+            // While reviewing, keep the restored phone editable and the Hub snapshot separate.
+            val visible = overlay.applyTo(if (reviewingImport) bundle.copy(libraryEntries=emptyList()) else bundle)
+            val review = if (reviewingImport && hubDeviceId != null) MigrationReview(
+                visible.libraryEntries, bundle.libraryEntries, rollback.maxSequenceSeen(hubDeviceId),
+            ) else null
             val repaired = visible.copy(libraryEntries = visible.libraryEntries.map { it.withLegacyAlienStageId() })
+            val projected = repaired.withKnowledge(profiles).withSyncedPosters().withReleaseStatuses(now)
+            val tagged = if (approvedTags.isEmpty() && imported?.tags.isNullOrEmpty()) projected else projected.copy(
+                libraryEntries = projected.libraryEntries.map { entry ->
+                    val transferred = imported?.tags?.get(entry.id).orEmpty()
+                    val local = approvedTags[entry.id].orEmpty().map { AnimeTag(it,100) }
+                    if (transferred.isEmpty() && local.isEmpty()) entry else entry.copy(
+                        tags = (transferred + entry.tags + local).distinctBy { it.name.lowercase() })
+                })
             return VaultView(
-                repaired.withKnowledge(profiles).withSyncedPosters().withReleaseStatuses(now),
+                tagged,
                 pending.size, quarantined.size, hubDeviceId?.let(rollback::maxSequenceSeen),
                 bundleTransfer, macPayload, bundleVersion,
+                importedLanguage=imported?.language, importedWeights=imported?.weights,
+                migration = review, awaitingPairing = reviewingImport && hubDeviceId == null,
             )
         }
     }
@@ -506,6 +530,7 @@ class LocalVaultRepository(
     @Synchronized
     internal fun prepareDelta(masterKey: ByteArray): InFlight? {
         checkPairing(masterKey)
+        if (state.reviewingImport) return null
         state.inFlight?.let { if (it.fitsHubLimit()) return it }
         if (state.pending.isEmpty()) return null
         check(state.nextSequence != ULong.MAX_VALUE) { "Android delta sequence exhausted" }
@@ -563,6 +588,55 @@ class LocalVaultRepository(
             acknowledged = if (applied != null && applied >= sequence) state.acknowledged else state.acknowledged + sent,
             inFlight = null,
         ), refreshView = applied != null && applied >= sequence)
+    }
+
+    @Synchronized
+    internal fun approveTag(id: String, tag: SuggestedTag) {
+        val entry = checkNotNull(views.value.bundle.libraryEntries.find { it.id == id })
+        if (entry.tags.any { it.name.equals(tag.label,true) }) return
+        val names = state.approvedTags[id].orEmpty() + tag.label
+        commit(state.copy(approvedTags = state.approvedTags + (id to names)))
+    }
+
+    @Synchronized
+    internal fun exportWithPreferences(weights: Map<String,Int>, language: String): ByteArray {
+        val entries = views.value.bundle.libraryEntries
+        val tags = entries.filter { it.tags.isNotEmpty() }.associate { it.id to it.tags.distinctBy { t -> t.name.lowercase() } }
+        return PortableLibrary.encode(entries,PortableExtras(tags=tags,weights=weights,language=language))
+    }
+
+    internal fun exportPortable(): ByteArray =
+        PortableLibrary.encode(views.value.bundle.libraryEntries)
+
+    @Synchronized
+    internal fun restorePortable(preview: PortableLibrary.Preview) {
+        check(!stateFile.exists() && state.keyFingerprint == null && state.hubDeviceId == null &&
+            state.pending.isEmpty() && views.value.bundle.libraryEntries.isEmpty())
+        val additions = preview.rows.map { ClientDeltaPayload(libraryAdditions = listOf(it)) }
+        val next = state.copy(pending = additions, reviewingImport = true, imported = preview.extras)
+        // Validate the full projected view before the atomic file replacement.
+        check(next.view(clock.instant(),emptyMap()).bundle.libraryEntries.size == preview.count)
+        commit(next)
+    }
+
+    @Synchronized
+    internal fun resolveMigration(review: MigrationReview, local: Set<Int>) = Telemetry.trace(Event.IMPORT) {
+        check(state.reviewingImport && views.value.migration === review && state.inFlight == null)
+        val edits = review.resolve(local,clock.instant().epochSecond)
+        val signals = state.pending.filter { it.feedbackSignals.isNotEmpty() }
+        val tags = buildMap {
+            review.rows.forEachIndexed { i, row ->
+                state.approvedTags[row.id]?.let { put(review.targetId(i),it) }
+            }
+        }
+        val imported = state.imported?.let { extras ->
+            extras.copy(tags = buildMap {
+                review.rows.forEachIndexed { i,row ->
+                    extras.tags[row.id]?.let { put(review.targetId(i),it) }
+                }
+            })
+        }
+        commit(state.copy(reviewingImport=false, pending=edits+signals, approvedTags=tags, imported=imported))
     }
 
     private fun publishView() {

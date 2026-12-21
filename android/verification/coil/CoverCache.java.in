@@ -1,0 +1,68 @@
+import COIL_PACKAGE.disk.DiskCache;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.Random;
+import javax.imageio.ImageIO;
+
+// The same source compiles against both Android AARs. No ImageLoader or HTTP client.
+public class CoverCache {
+    static byte[] cover(int id) throws Exception {
+        var image = new BufferedImage(160, 240, BufferedImage.TYPE_INT_RGB);
+        var random = new Random(id);
+        for (int y = 0; y < 240; y++)
+            for (int x = 0; x < 160; x++)
+                image.setRGB(x, y, random.nextInt());
+        var bytes = new ByteArrayOutputStream();
+        if (!ImageIO.write(image, "png", bytes)) throw new AssertionError("PNG");
+        return bytes.toByteArray();
+    }
+
+    public static void main(String[] args) throws Exception {
+        ImageIO.setUseCache(false);
+        var dir = Path.of(args[0]);
+        var cache = new DiskCache.Builder().directory(okio.Path.get(dir.toFile(), false))
+            .maxSizeBytes(64L * 1024 * 1024).build();
+        byte[][] expected = new byte[100][];
+        for (int i = 0; i < 100; i++) expected[i] = cover(i);
+        if (args[1].equals("seed")) {
+            for (int i = 0; i < 100; i++) {
+                var editor = cache.openEditor("cover-" + i);
+                Files.write(editor.getData().toFile().toPath(), expected[i]);
+                editor.commit();
+            }
+        }
+        if (args[1].equals("probe")) {
+            int hits = 0;
+            for (int i = 0; i < 100; i++) {
+                try (var snapshot = cache.openSnapshot("cover-" + i)) {
+                    if (snapshot == null) continue;
+                    if (!Arrays.equals(expected[i], Files.readAllBytes(snapshot.getData().toFile().toPath())))
+                        throw new AssertionError("corrupt " + i);
+                    hits++;
+                }
+            }
+            System.out.printf("reader=%s hits=%d misses=%d%n", args[2], hits, 100 - hits);
+            return;
+        }
+        for (int pass = 0; pass < 2; pass++) {
+            long[] times = new long[100];
+            for (int n = 0; n < 100; n++) {
+                int i = pass == 0 ? n : 99 - n;
+                long start = System.nanoTime();
+                byte[] data;
+                try (var snapshot = cache.openSnapshot("cover-" + i)) {
+                    if (snapshot == null) throw new AssertionError("miss " + i);
+                    data = Files.readAllBytes(snapshot.getData().toFile().toPath());
+                }
+                times[n] = System.nanoTime() - start;
+                if (!Arrays.equals(expected[i], data)) throw new AssertionError("corrupt " + i);
+            }
+            Arrays.sort(times);
+            System.out.printf("%s %s %d 100/100 p50_us=%d p95_us=%d bytes=%d%n",
+                args[2], args[1], pass, times[49]/1000, times[94]/1000, cache.getSize());
+        }
+    }
+}
