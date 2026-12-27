@@ -31,7 +31,11 @@ def domains():
 
 RULES = {
     "tailscale": r"(?<![\w-])(?:[\w-]+\.)+ts\.net\b",
-    "home": r"/[U]sers/(?!example(?:/|\b(?![-.])))(?!@me/)[\w.-]+",
+    "home": (
+        r"/[U]sers/(?!example(?:/|\b(?![-.])))(?!@me/)[\w.-]+|"
+        r"(?<![\w.-])/[h]ome/(?!(?:example|user|username|you|yourname|runner|admin|docker)"
+        r"(?:/|\b(?![-.])))[\w.-]+"
+    ),
     "machine": r"\b(?:mac-mini|macbook(?:-pro|-air)?|imac|desktop|laptop)-[a-z0-9-]+|(?<![\w.])[\w-]+\.local(?:[/:]|\b(?=[\"']))",
     "email": r"(?<![\w.+-])(?!this@)(?![\w.-]+@[23]x\.png\b)(?![\w.+-]+@(?:users\.noreply\.github\.com|example\.invalid)\b)[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}\b",
     "personal": r"(?:@author\b|(?:author|created by|full[ _-]?name|phone|owner|hostname|imię i nazwisko)\s*[:=])\s*[\"']?(?:[A-ZÀ-Ž][a-zà-ž]+ [A-ZÀ-Ž][a-zà-ž]+|\+?\d[\d -]{8,}\d)|(?<!\w)\+48[ -]?\d{3}[ -]?\d{3}[ -]?\d{3}\b",

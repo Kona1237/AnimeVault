@@ -32,5 +32,29 @@ class PublicPolicy(unittest.TestCase):
             self.assertIn(code, self.categories(value))
         self.assertFalse(self.categories("icon@2x.png this@Main.test /Users/example/x /users/@me/list"))
 
+    def test_linux_home_paths(self):
+        prefix = "/ho" + "me/"
+        for value in (prefix + "person", prefix + "sample.user/notes.txt",
+                      "file://" + prefix + "person", "path=" + prefix + "person-1",
+                      "cd " + prefix + "person_name"):
+            with self.subTest(value=value):
+                self.assertIn("home", self.categories(value))
+        findings = list(inspect("sample.kt", ("cd " + prefix + "person").encode()))
+        self.assertEqual(findings, [("home", 1)])
+
+    def test_linux_home_placeholders_and_url_paths(self):
+        prefix = "/ho" + "me/"
+        for value in ("https://example.org/home/page",
+                      "https://example.org/home/person/cover.png",
+                      "example.org/home/page", prefix + "example",
+                      prefix + "example/notes.txt", prefix + "user",
+                      prefix + "user/profile", prefix + "username",
+                      prefix + "you", prefix + "yourname/notes.txt",
+                      prefix + "runner/work/repo", prefix + "admin", prefix + "docker",
+                      prefix + "<user>/notes", prefix + "$USER/notes",
+                      prefix + "{user}/notes", "home/account is a relative path"):
+            with self.subTest(value=value):
+                self.assertFalse(self.categories(value))
+
 if __name__ == "__main__":
     unittest.main()
